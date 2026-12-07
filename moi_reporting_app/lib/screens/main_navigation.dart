@@ -10,7 +10,7 @@ import 'report_history_screen.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'citizen_report_details_screen.dart';
-import 'chatbot_screen.dart';
+import 'assistant_screen.dart';
 import 'notification_center_screen.dart';
 
 class MainNavigationScreen extends StatefulWidget {

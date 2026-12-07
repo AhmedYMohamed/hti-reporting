@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
-import '../services/chatbot_service.dart';
+import '../services/assistant_service.dart';
 import '../l10n/app_localizations.dart';
 
 class ChatMessage {

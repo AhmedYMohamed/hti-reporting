@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
-import '../services/officer_service.dart';
+import '../services/security_service.dart';
 import '../services/auth_service.dart';
 import '../l10n/app_localizations.dart';
-import '../screens/app_colors.dart';
+import '../core/theme/app_tokens.dart';
 import '../widgets/smart_network_image/smart_network_image.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -122,13 +122,13 @@ class _OfficerReportDetailsScreenState
     final loc = AppLocalizations.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppTokens.bg,
       appBar: AppBar(
         title: Text('${loc?.translate('reportDetailsTitle') ?? 'Report'} #${widget.reportId}',
             style: const TextStyle(
                 color: Colors.white, fontWeight: FontWeight.w600)),
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: const BoxDecoration(gradient: AppTokens.heroGradient),
         ),
         actions: const [
           Padding(
@@ -140,11 +140,11 @@ class _OfficerReportDetailsScreenState
       ),
       body: _isLoading
           ? const Center(
-              child: CircularProgressIndicator(color: AppColors.brightTealBlue))
+              child: CircularProgressIndicator(color: AppTokens.blue600))
           : _report == null
               ? Center(
                   child: Text(loc?.translate('reportNotFound') ?? 'Report not found.',
-                      style: const TextStyle(color: AppColors.textSecondary)))
+                      style: const TextStyle(color: AppTokens.textSecondary)))
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: Column(
@@ -154,14 +154,14 @@ class _OfficerReportDetailsScreenState
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.lightCyan,
+                          color: AppTokens.bg,
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppColors.frostedBlue),
+                          border: Border.all(color: AppTokens.iconBoxBg),
                         ),
                         child: Row(
                           children: [
                             const Icon(Icons.location_on,
-                                color: AppColors.brightTealBlue, size: 30),
+                                color: AppTokens.blue600, size: 30),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Column(
@@ -170,18 +170,18 @@ class _OfficerReportDetailsScreenState
                                   Text(loc?.translate('location') ?? 'Location',
                                       style: const TextStyle(
                                           fontWeight: FontWeight.bold,
-                                          color: AppColors.frenchBlue)),
+                                          color: AppTokens.indigo700)),
                                   Text(
                                       _report!['location'] ??
                                           (loc?.translate('locationUnknown') ?? 'Location unknown'),
                                       style: const TextStyle(
-                                          color: AppColors.textPrimary)),
+                                          color: AppTokens.text)),
                                 ],
                               ),
                             ),
                             IconButton(
                               icon: const Icon(Icons.map,
-                                  color: AppColors.brightTealBlue),
+                                  color: AppTokens.blue600),
                               onPressed: () async {
                                 final location = _report!['location'] ?? '';
                                 final Uri url = Uri.parse(
@@ -207,16 +207,16 @@ class _OfficerReportDetailsScreenState
                           style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary)),
+                              color: AppTokens.text)),
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: AppColors.surface,
+                          color: AppTokens.surface,
                           borderRadius: BorderRadius.circular(16),
                           boxShadow: [
                             BoxShadow(
-                                color: AppColors.brightTealBlue
+                                color: AppTokens.blue600
                                     .withValues(alpha: 0.08),
                                 blurRadius: 10)
                           ],
@@ -224,7 +224,7 @@ class _OfficerReportDetailsScreenState
                         child: Text(
                             _report!['descriptionText'] ?? '',
                             style: const TextStyle(
-                                fontSize: 16, color: AppColors.textPrimary)),
+                                fontSize: 16, color: AppTokens.text)),
                       ),
                       const SizedBox(height: 24),
 
@@ -233,7 +233,7 @@ class _OfficerReportDetailsScreenState
                           style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary)),
+                              color: AppTokens.text)),
                       const SizedBox(height: 8),
                       _buildEvidenceSection(loc),
 
@@ -244,7 +244,7 @@ class _OfficerReportDetailsScreenState
                           style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary)),
+                              color: AppTokens.text)),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: [
@@ -259,17 +259,17 @@ class _OfficerReportDetailsScreenState
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.frostedBlue)),
+                                  color: AppTokens.iconBoxBg)),
                           enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.frostedBlue)),
+                                  color: AppTokens.iconBoxBg)),
                           focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.brightTealBlue, width: 2)),
+                                  color: AppTokens.blue600, width: 2)),
                           filled: true,
-                          fillColor: AppColors.surface,
+                          fillColor: AppTokens.surface,
                         ),
                         items: [
                           'Submitted',
@@ -286,7 +286,7 @@ class _OfficerReportDetailsScreenState
                                         height: 10,
                                         margin: const EdgeInsets.only(right: 8),
                                         decoration: BoxDecoration(
-                                            color: AppColors.statusColor(s),
+                                            color: statusFg(s),
                                             shape: BoxShape.circle),
                                       ),
                                       Text(loc?.translate('status_${s.toLowerCase()}') ?? s),
@@ -304,35 +304,35 @@ class _OfficerReportDetailsScreenState
                       TextField(
                         controller: _noteController,
                         maxLines: 4,
-                        style: const TextStyle(color: AppColors.textPrimary),
+                        style: const TextStyle(color: AppTokens.text),
                         decoration: InputDecoration(
                           hintText: loc?.translate('officerNotesHint') ??
                               'Write officer notes here...',
                           border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.frostedBlue)),
+                                  color: AppTokens.iconBoxBg)),
                           enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.frostedBlue)),
+                                  color: AppTokens.iconBoxBg)),
                           focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: const BorderSide(
-                                  color: AppColors.brightTealBlue, width: 2)),
+                                  color: AppTokens.blue600, width: 2)),
                           filled: true,
-                          fillColor: AppColors.surface,
+                          fillColor: AppTokens.surface,
                         ),
                       ),
                       const SizedBox(height: 24),
                       DecoratedBox(
                         decoration: BoxDecoration(
-                          gradient: AppColors.headerGradient,
+                          gradient: AppTokens.heroGradient,
                           borderRadius: BorderRadius.circular(14),
                           boxShadow: [
                             BoxShadow(
                               color:
-                                  AppColors.deepTwilight.withValues(alpha: 0.3),
+                                  AppTokens.navy900.withValues(alpha: 0.3),
                               blurRadius: 10,
                               offset: const Offset(0, 4),
                             ),
@@ -373,14 +373,14 @@ class _OfficerReportDetailsScreenState
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppTokens.surface,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.frostedBlue),
+          border: Border.all(color: AppTokens.iconBoxBg),
         ),
         child: Text(
           loc?.translate('noEvidence') ?? 'No evidence attached to this report.',
           style: const TextStyle(
-              color: AppColors.textSecondary, fontStyle: FontStyle.italic),
+              color: AppTokens.textSecondary, fontStyle: FontStyle.italic),
         ),
       );
     }
@@ -394,7 +394,7 @@ class _OfficerReportDetailsScreenState
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: Container(
-            color: AppColors.deepTwilight,
+            color: AppTokens.navy900,
             constraints: const BoxConstraints(minHeight: 220, maxHeight: 340),
             child: _buildPreview(selected),
           ),
@@ -419,18 +419,18 @@ class _OfficerReportDetailsScreenState
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
                         color: isSelected
-                            ? AppColors.brightTealBlue
-                            : AppColors.frostedBlue,
+                            ? AppTokens.blue600
+                            : AppTokens.iconBoxBg,
                         width: isSelected ? 2.5 : 1.5,
                       ),
-                      color: AppColors.lightCyan,
+                      color: AppTokens.bg,
                     ),
                     child: Center(
                       child: Icon(
                         isVideo ? Icons.videocam : Icons.image,
                         color: isSelected
-                            ? AppColors.brightTealBlue
-                            : AppColors.textSecondary,
+                            ? AppTokens.blue600
+                            : AppTokens.textSecondary,
                       ),
                     ),
                   ),
@@ -441,7 +441,7 @@ class _OfficerReportDetailsScreenState
         const SizedBox(height: 4),
         Text(
           '${loc?.translate('attachment') ?? 'Attachment'} ${safeIndex + 1} ${loc?.translate('of') ?? 'of'} ${attachments.length} · ${selected['fileType'] ?? 'file'}',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          style: const TextStyle(color: AppTokens.textSecondary, fontSize: 12),
         ),
       ],
     );
@@ -491,7 +491,7 @@ class _OfficerReportDetailsScreenState
       width: double.infinity,
       headers: const {'Accept': 'image/*'},
       loadingBuilder: (context) => const Center(
-        child: CircularProgressIndicator(color: AppColors.skyAqua),
+        child: CircularProgressIndicator(color: AppTokens.iconBoxBg),
       ),
       errorBuilder: (context, error, stackTrace) {
         debugPrint('Failed to load image from primaryUrl: $primaryUrl. Error: $error');
@@ -503,7 +503,7 @@ class _OfficerReportDetailsScreenState
             width: double.infinity,
             headers: const {'Accept': 'image/*'},
             loadingBuilder: (ctx) => const Center(
-              child: CircularProgressIndicator(color: AppColors.skyAqua),
+              child: CircularProgressIndicator(color: AppTokens.iconBoxBg),
             ),
             errorBuilder: (ctx, err, stack) => _buildImageErrorWidget(error.toString()),
           );
@@ -586,7 +586,7 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
 
     if (!_controller.value.isInitialized) {
       return const Center(
-          child: CircularProgressIndicator(color: AppColors.skyAqua));
+          child: CircularProgressIndicator(color: AppTokens.iconBoxBg));
     }
 
     return AspectRatio(
@@ -599,7 +599,7 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
             _controller,
             allowScrubbing: true,
             colors: const VideoProgressColors(
-              playedColor: AppColors.turquoiseSurf,
+              playedColor: AppTokens.turquoise500,
               bufferedColor: Colors.white30,
               backgroundColor: Colors.white12,
             ),

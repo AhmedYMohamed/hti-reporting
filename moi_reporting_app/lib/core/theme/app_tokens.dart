@@ -121,3 +121,23 @@ class AppMotion {
   static Duration d(BuildContext context, int ms) =>
       MediaQuery.of(context).disableAnimations ? Duration.zero : Duration(milliseconds: ms);
 }
+
+Color statusFg(String status) {
+  switch (status) {
+    case 'Submitted':
+      return AppTokens.statusNewFg;
+    case 'UnderReview':
+    case 'ReturnedToReporter':
+      return AppTokens.statusReviewFg;
+    case 'Assigned':
+      return AppTokens.statusNewFg;
+    case 'InProgress':
+      return AppTokens.statusInProgressFg;
+    case 'Resolved':
+      return AppTokens.statusResolvedFg;
+    case 'Rejected':
+      return AppTokens.statusRejectedFg;
+    default:
+      return AppTokens.textSecondary;
+  }
+}

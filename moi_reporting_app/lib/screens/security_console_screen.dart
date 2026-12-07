@@ -3,11 +3,11 @@ import 'package:provider/provider.dart';
 import 'package:geolocator/geolocator.dart';
 import '../providers/auth_provider.dart';
 import '../l10n/app_localizations.dart';
-import '../services/officer_service.dart';
-import '../screens/app_colors.dart';
+import '../services/security_service.dart';
+import '../core/theme/app_tokens.dart';
 import '../widgets/language_switcher_button.dart';
-import 'officer_report_details_screen.dart';
-import 'officer_map_screen.dart';
+import 'security_report_details_screen.dart';
+import 'security_map_screen.dart';
 import 'notification_center_screen.dart';
 import '../services/location_service.dart';
 
@@ -131,17 +131,17 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
     final loc = AppLocalizations.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppTokens.bg,
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
             expandedHeight: 190.0,
             floating: false,
             pinned: true,
-            backgroundColor: AppColors.deepTwilight,
+            backgroundColor: AppTokens.navy900,
             flexibleSpace: Container(
               decoration: const BoxDecoration(
-                gradient: AppColors.headerGradient,
+                gradient: AppTokens.heroGradient,
               ),
               child: FlexibleSpaceBar(
                 title: Text(
@@ -163,7 +163,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                       bottom: -30,
                       child: Icon(Icons.water_drop,
                           size: 110,
-                          color: AppColors.skyAqua.withValues(alpha: 0.18)),
+                          color: AppTokens.iconBoxBg.withValues(alpha: 0.18)),
                     ),
                     Padding(
                       padding: const EdgeInsets.only(left: 20.0, bottom: 60.0),
@@ -243,7 +243,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                     padding: EdgeInsets.all(40.0),
                     child: Center(
                         child: CircularProgressIndicator(
-                            color: AppColors.brightTealBlue)),
+                            color: AppTokens.blue600)),
                   )
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -256,7 +256,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                           style: const TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary),
+                              color: AppTokens.text),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -272,12 +272,12 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                               style: const TextStyle(
                                   fontSize: 20,
                                   fontWeight: FontWeight.bold,
-                                  color: AppColors.textPrimary),
+                                  color: AppTokens.text),
                             ),
                           ),
                           IconButton(
                             icon: const Icon(Icons.refresh,
-                                color: AppColors.brightTealBlue),
+                                color: AppTokens.blue600),
                             onPressed: _fetchLocationAndData,
                             tooltip: loc?.translate('refresh') ?? 'Refresh',
                           ),
@@ -297,7 +297,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                               loc?.translate('noNearbyReports') ??
                                   'No nearby reports found in your active service area.',
                               style: const TextStyle(
-                                  color: AppColors.textSecondary))),
+                                  color: AppTokens.textSecondary))),
                     ),
                   )
                 : SliverList(
@@ -325,21 +325,21 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
               child: _buildStatCard(
                   loc?.translate('submitted') ?? 'Submitted',
                   _stats['Submitted'] ?? 0,
-                  [AppColors.frenchBlue, AppColors.deepTwilight],
+                  [AppTokens.indigo700, AppTokens.navy900],
                   Icons.assignment)),
           const SizedBox(width: 8),
           Expanded(
               child: _buildStatCard(
                   loc?.translate('execution') ?? 'Execution',
                   _stats['InProgress'] ?? 0,
-                  [AppColors.turquoiseSurf, AppColors.blueGreen],
+                  [AppTokens.turquoise500, AppTokens.turquoise500],
                   Icons.pending_actions)),
           const SizedBox(width: 8),
           Expanded(
               child: _buildStatCard(
                   loc?.translate('resolved') ?? 'Resolved',
                   _stats['Resolved'] ?? 0,
-                  [AppColors.statusResolved, AppColors.blueGreen],
+                  [AppTokens.statusResolvedFg, AppTokens.turquoise500],
                   Icons.check_circle_outline)),
         ],
       ),
@@ -386,19 +386,19 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
   }
 
   Widget _buildReportCard(BuildContext context, Map<String, dynamic> report, AppLocalizations? loc) {
-    final Color statusColor = AppColors.statusColor(report['status']);
+    final Color statusColor = statusFg(report['status']);
     final rawStatus = report['status'] ?? 'Submitted';
     final translatedStatus = loc?.translate('status_${rawStatus.toString().toLowerCase()}') ?? rawStatus;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
-      color: AppColors.surface,
+      color: AppTokens.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: AppColors.frostedBlue.withValues(alpha: 0.6)),
+        side: BorderSide(color: AppTokens.iconBoxBg.withValues(alpha: 0.6)),
       ),
       elevation: 2,
-      shadowColor: AppColors.brightTealBlue.withValues(alpha: 0.15),
+      shadowColor: AppTokens.blue600.withValues(alpha: 0.15),
       child: InkWell(
         onTap: () {
           Navigator.push(
@@ -417,11 +417,11 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: const BoxDecoration(
-                  color: AppColors.lightCyan,
+                  color: AppTokens.bg,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(Icons.report_problem,
-                    color: AppColors.brightTealBlue),
+                    color: AppTokens.blue600),
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -432,17 +432,17 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                         style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
-                            color: AppColors.textPrimary)),
+                            color: AppTokens.text)),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         const Icon(Icons.location_on,
-                            size: 14, color: AppColors.textSecondary),
+                            size: 14, color: AppTokens.textSecondary),
                         const SizedBox(width: 4),
                         Expanded(
                             child: Text(report['location'],
                                 style: const TextStyle(
-                                    color: AppColors.textSecondary,
+                                    color: AppTokens.textSecondary,
                                     fontSize: 12),
                                 overflow: TextOverflow.ellipsis)),
                       ],
@@ -471,7 +471,7 @@ class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
                   const SizedBox(height: 8),
                   Text(report['date'],
                       style: const TextStyle(
-                          color: AppColors.textSecondary, fontSize: 12)),
+                          color: AppTokens.textSecondary, fontSize: 12)),
                 ],
               )
             ],

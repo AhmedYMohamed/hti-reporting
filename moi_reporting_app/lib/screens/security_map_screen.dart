@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../l10n/app_localizations.dart';
-import '../screens/app_colors.dart';
+import '../core/theme/app_tokens.dart';
 import '../widgets/language_switcher_button.dart';
-import 'officer_report_details_screen.dart';
+import 'security_report_details_screen.dart';
 
 class OfficerMapScreen extends StatelessWidget {
   final List<Map<String, dynamic>> reports;
@@ -29,7 +29,7 @@ class OfficerMapScreen extends StatelessWidget {
             style: const TextStyle(fontWeight: FontWeight.w600)),
         backgroundColor: Colors.transparent,
         elevation: 0,
-        foregroundColor: AppColors.onDark,
+        foregroundColor: Colors.white,
         actions: const [
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
@@ -37,7 +37,7 @@ class OfficerMapScreen extends StatelessWidget {
           ),
         ],
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: const BoxDecoration(gradient: AppTokens.heroGradient),
         ),
       ),
       body: FlutterMap(
@@ -56,7 +56,7 @@ class OfficerMapScreen extends StatelessWidget {
             markers: reports.map((report) {
               final double lat = report['latitude']?.toDouble() ?? initialLat;
               final double lon = report['longitude']?.toDouble() ?? initialLon;
-              final Color statusColor = AppColors.statusColor(report['status']);
+              final Color statusColor = statusFg(report['status']);
 
               return Marker(
                 point: LatLng(lat, lon),
@@ -96,7 +96,7 @@ class OfficerMapScreen extends StatelessWidget {
 
   void _showReportSummary(BuildContext context, Map<String, dynamic> report) {
     final loc = AppLocalizations.of(context);
-    final Color statusColor = AppColors.statusColor(report['status']);
+    final Color statusColor = statusFg(report['status']);
     final rawStatus = report['status'] ?? 'Submitted';
     final translatedStatus = loc?.translate('status_${rawStatus.toString().toLowerCase()}') ?? rawStatus;
 
@@ -106,7 +106,7 @@ class OfficerMapScreen extends StatelessWidget {
       builder: (context) => Container(
         padding: const EdgeInsets.all(20),
         decoration: const BoxDecoration(
-          color: AppColors.surface,
+          color: AppTokens.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
         child: Column(
@@ -119,7 +119,7 @@ class OfficerMapScreen extends StatelessWidget {
                 height: 4,
                 margin: const EdgeInsets.only(bottom: 16),
                 decoration: BoxDecoration(
-                  color: AppColors.frostedBlue,
+                  color: AppTokens.iconBoxBg,
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
@@ -133,7 +133,7 @@ class OfficerMapScreen extends StatelessWidget {
                     style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
+                      color: AppTokens.text,
                     ),
                   ),
                 ),
@@ -159,12 +159,12 @@ class OfficerMapScreen extends StatelessWidget {
             Row(
               children: [
                 const Icon(Icons.location_on,
-                    size: 16, color: AppColors.textSecondary),
+                    size: 16, color: AppTokens.textSecondary),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     report['location'] ?? (loc?.translate('locationUnknown') ?? 'Unknown Location'),
-                    style: const TextStyle(color: AppColors.textSecondary),
+                    style: const TextStyle(color: AppTokens.textSecondary),
                   ),
                 ),
               ],
@@ -174,11 +174,11 @@ class OfficerMapScreen extends StatelessWidget {
               width: double.infinity,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  gradient: AppColors.accentGradient,
+                  gradient: AppTokens.primaryGradient,
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.brightTealBlue.withValues(alpha: 0.35),
+                      color: AppTokens.blue600.withValues(alpha: 0.35),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),

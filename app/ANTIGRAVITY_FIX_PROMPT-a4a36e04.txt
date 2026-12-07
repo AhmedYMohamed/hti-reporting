@@ -1,0 +1,910 @@
+════════════════════════════════════════════════════════════════════════════
+ANTIGRAVITY — إصلاح وتحويل كامل: hti-reporting (API + Flutter) و hti-dashboard
+════════════════════════════════════════════════════════════════════════════
+
+الهدف: المراجعة طلعت ٣ باجات بتكسر الـ API، وتطبيق Flutter مش بيتبني أصلاً (١٦ import
+لملفات اتشالت)، والتطبيق والداشبورد لسه على الكود القديم. المطلوب تنفيذ الإصلاح
+والتحويل بالكامل، بالترتيب اللي تحت، من غير تحليل ومن غير أسئلة.
+
+────────────────────────────────────────────────────────────────────────────
+قواعد إلزامية — اقرأها مرة ونفّذها حرفيًا
+────────────────────────────────────────────────────────────────────────────
+1. نفّذ. مفيش تحليل ومفيش شرح ومفيش أسئلة. أي كلام تكتبه يكون تقرير نهائي بالشكل اللي في المرحلة 6.
+2. ممنوع تعمل ملف جديد جنب ملف قديم بيعمل نفس الوظيفة. لو بتصلح ملف: عدّل نفس الملف.
+3. أي ملف بتستبدله أو بتشيل وظيفته: **امسحه**. ممنوع تسيب ملف ميت أو نسخة موازية.
+4. ممنوع تلمس: `app/models/*.py` (إلا حذف `app/models/service_area.py`)، `database/scripts/hti_schema_ops.sql`، `app/main.py`، `seed_data.py`. الـ schema ملك السكربت مش التطبيق.
+5. ممنوع: deploy، Azure، `git push`، تغيير أي connection string، تشغيل أي migration على قاعدة بيانات.
+6. اعمل commit لكل مرحلة على حدة بالرسالة المكتوبة في آخر المرحلة.
+7. ممنوع تسيب `TODO` ولا `placeholder` ولا دالة فاضية ولا كود متعطّل.
+8. أي حاجة مش متأكد منها: حطها في قسم «مش متأكد» في التقرير النهائي، ومتعملهاش.
+9. الـ baseUrl في التطبيقات بييجي من `--dart-define=API_BASE_URL`، وممنوع أي URL ثابت لـ Azure في الكود.
+10. أي نص إنجليزي في الواجهة يتشال أو يتحوّل عربي، وأي مفتاح l10n فيه lawyer/citizen/ministry يتشال.
+11. بعد كل مرحلة شغّل `flutter analyze` (لو التعديل في Flutter) أو `python -m compileall app` (لو في الـ API)، وممنوع تكمل وأنت عندك error.
+12. في التقرير النهائي: جدول بكل ملف اتغيّر (مسار | اتعمل فيه إيه | سطور) وجدول بكل ملف اتمسح.
+
+════════════════════════════════════════════════════════════════════════════
+المرحلة 1 — ٣ باجات في الـ API بتكسر التشغيل
+════════════════════════════════════════════════════════════════════════════
+
+■ 1.1 — رفع صورة الكارنيه بيكسر (TypeError)
+
+الملف: `app/api/v1/auth.py` — الدالة `register_student` (حول سطر 73).
+السبب: `BlobStorageService.upload_file` هي instance method متزامنة بتوقيع
+`upload_file(self, file_content: bytes, filename: str, content_type: str, subfolder=None)`
+في `app/services/blob_service.py:51`، والكود بيناديها `await ... (cardImage, folder=...)`.
+
+الإصلاح:
+(أ) في أول الملف ضيف:
+    from starlette.concurrency import run_in_threadpool
+
+(ب) استبدل السطر اللي فيه `card_url = await BlobStorageService.upload_file(cardImage, folder="university_cards")` بالبلوك ده:
+
+    content = await cardImage.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ملف صورة الكارنيه فاضي")
+
+    blob = BlobStorageService()
+    card_url = await run_in_threadpool(
+        blob.upload_file,
+        content,
+        cardImage.filename or "card.jpg",
+        cardImage.content_type or "application/octet-stream",
+        "university_cards",
+    )
+    if not card_url:
+        raise HTTPException(status_code=500, detail="فشل رفع صورة الكارنيه، حاول تاني")
+
+commit: `fix(api): upload university card via BlobStorageService instance`
+
+────────────────────────────────────────────────────────────────────────────
+
+■ 1.2 — أي بلاغ بمرفق بيكسر (Attachment fields غلط)
+
+الملف: `app/services/report_service.py` — الدالة `create_report_with_files`، البلوك
+`if files:` (حول سطور 126-139).
+السبب: `Attachment(... fileUrl=...)` — مفيش عمود اسمه `fileUrl` (العمود `blobStorageUri`)،
+وناقص `mimeType` و`fileSizeBytes` (الاتنين NOT NULL)، والرفع بينادي نفس الدالة الغلط.
+
+الإصلاح:
+(أ) في أول الملف ضيف:
+    from starlette.concurrency import run_in_threadpool
+
+(ب) استبدل البلوك بالكامل بـ:
+
+    if files:
+        blob = BlobStorageService()
+        for f in files[:5]:
+            if not f or not f.filename:
+                continue
+            content = await f.read()
+            if not content:
+                continue
+            file_url = await run_in_threadpool(
+                blob.upload_file,
+                content,
+                f.filename,
+                f.content_type or "application/octet-stream",
+                "reports",
+            )
+            if not file_url:
+                continue
+            ctype = (f.content_type or "").lower()
+            if ctype.startswith("video/"):
+                ftype = "video"
+            elif ctype.startswith("audio/"):
+                ftype = "audio"
+            elif ctype.startswith("image/"):
+                ftype = "image"
+            else:
+                ftype = "document"
+            db.add(
+                Attachment(
+                    attachmentId=f"att-{uuid.uuid4()}",
+                    reportId=report_id,
+                    blobStorageUri=file_url,
+                    mimeType=(f.content_type or "application/octet-stream")[:100],
+                    fileType=ftype,
+                    fileSizeBytes=len(content),
+                )
+            )
+
+commit: `fix(api): persist attachments with correct model fields`
+
+────────────────────────────────────────────────────────────────────────────
+
+■ 1.3 — البلاغ المجهول بيكسر الـ FK (وبيفسد الداتابيز)
+
+الملف: `app/api/v1/reports.py`.
+السبب: `m.senderId = "مجهول"` بيتغيّر على ORM object جوه session، و`get_db_ops` بيعمل
+commit بعد الرد → SQLAlchemy بيحاول UPDATE على `ReportMessage.senderId` بقيمة مش موجودة
+في `User` → FK violation 547 → 500، ولو عدّى بيفسد الصف.
+
+الإصلاح:
+(أ) في `get_report_messages` استبدل البلوك اللي فيه `if report.isAnonymous and current_user.role in ("security", "admin"):` (حول سطور 184-188) بـ:
+
+    if report.isAnonymous and current_user.role in ("security", "admin"):
+        return [
+            ReportMessageResponse.model_validate(m).model_copy(update={"senderId": "مجهول"})
+            for m in msgs
+        ]
+    return msgs
+
+(ب) في `send_report_message` استبدل البلوك الأخير (حول سطور 223-225) بـ:
+
+    if report.isAnonymous and current_user.role in ("security", "admin") and sender_role == "student":
+        return ReportMessageResponse.model_validate(msg).model_copy(update={"senderId": "مجهول"})
+    return msg
+
+ممنوع أي إسناد مباشر على `msg.senderId` أو `m.senderId`.
+
+commit: `fix(api): stop mutating senderId for anonymous reports`
+
+────────────────────────────────────────────────────────────────────────────
+المرحلة 2 — تحويل تطبيق Flutter (moi_reporting_app)
+────────────────────────────────────────────────────────────────────────────
+
+■ 2.1 — إصلاح الـ ١٦ import المكسور
+الملفات الجديدة موجودة، بس بأسماء ملفات مختلفة وبنفس أسماء الكلاسات. عدّل الـ imports كده
+(سيب أسماء الكلاسات زي ما هي):
+
+| الملف | السطر | القديم | الجديد |
+|---|---|---|---|
+| lib/main.dart | 9 | `screens/officer_dashboard_screen.dart` | `screens/security_console_screen.dart` |
+| lib/main.dart | 10 | `screens/lawyer_dashboard_screen.dart` | **امسح السطر** |
+| lib/main.dart | 14 | `services/push_notification_service.dart` | **امسح السطر** |
+| lib/main_navigation.dart | 13 | `chatbot_screen.dart` | `assistant_screen.dart` |
+| lib/screens/assistant_screen.dart | 3 | `../services/chatbot_service.dart` | `../services/assistant_service.dart` |
+| lib/screens/biometric_gate_screen.dart | 2 | `app_colors.dart` | `../core/theme/app_tokens.dart` |
+| lib/screens/citizen_report_details_screen.dart | 2 | `app_colors.dart` | `../core/theme/app_tokens.dart` |
+| lib/screens/security_console_screen.dart | 3 | `../screens/app_colors.dart` | `../core/theme/app_tokens.dart` |
+| lib/screens/security_console_screen.dart | 4 | `../services/officer_service.dart` | `../services/security_service.dart` |
+| lib/screens/security_console_screen.dart | 5 | `officer_map_screen.dart` | `security_map_screen.dart` |
+| lib/screens/security_console_screen.dart | 6 | `officer_report_details_screen.dart` | `security_report_details_screen.dart` |
+| lib/screens/security_map_screen.dart | 2 | `../screens/app_colors.dart` | `../core/theme/app_tokens.dart` |
+| lib/screens/security_map_screen.dart | 7 | `officer_report_details_screen.dart` | `security_report_details_screen.dart` |
+| lib/screens/security_report_details_screen.dart | 2 | `../screens/app_colors.dart` | `../core/theme/app_tokens.dart` |
+| lib/screens/security_report_details_screen.dart | 4 | `../services/officer_service.dart` | `../services/security_service.dart` |
+| lib/services/auth_service.dart | 3 | `push_notification_service.dart` | **امسح السطر** |
+
+وبعدها: شيل `await PushNotificationService().initialize();` من `lib/main.dart` (سطر 19)،
+وشيل بلوك `try { await PushNotificationService().initialize(); } catch (_) {}` من
+`lib/services/auth_service.dart` (سطور 97-100).
+
+■ 2.2 — استبدال AppColors بـ AppTokens (المصدر الوحيد للألوان)
+`AppColors` اتشال. الملف الوحيد المسموح للألوان هو `lib/core/theme/app_tokens.dart`
+(class `AppTokens`). اعمل استبدال ميكانيكي لكل `AppColors.X` في كل `lib/` كده:
+
+| القديم | الجديد |
+|---|---|
+| `AppColors.deepTwilight` | `AppTokens.navy900` |
+| `AppColors.frenchBlue` | `AppTokens.indigo700` |
+| `AppColors.brightTealBlue` | `AppTokens.blue600` |
+| `AppColors.blueGreen` | `AppTokens.turquoise500` |
+| `AppColors.turquoiseSurf` | `AppTokens.turquoise500` |
+| `AppColors.skyAqua` | `AppTokens.iconBoxBg` |
+| `AppColors.frostedBlue` | `AppTokens.iconBoxBg` |
+| `AppColors.lightCyan` | `AppTokens.bg` |
+| `AppColors.background` | `AppTokens.bg` |
+| `AppColors.surface` | `AppTokens.surface` |
+| `AppColors.primary` | `AppTokens.blue600` |
+| `AppColors.onDark` | `Colors.white` |
+| `AppColors.textPrimary` | `AppTokens.text` |
+| `AppColors.textSecondary` | `AppTokens.textSecondary` |
+| `AppColors.headerGradient` | `AppTokens.heroGradient` |
+| `AppColors.accentGradient` | `AppTokens.primaryGradient` |
+| `AppColors.statusRejected` | `AppTokens.statusRejectedFg` |
+| `AppColors.statusResolved` | `AppTokens.statusResolvedFg` |
+| `AppColors.statusColor(x)` | `statusFg(x)` — الدالة تحت |
+
+ضيف الدالة دي في نهاية `lib/core/theme/app_tokens.dart` (بره الكلاس):
+
+    Color statusFg(String status) {
+      switch (status) {
+        case 'Submitted':
+          return AppTokens.statusNewFg;
+        case 'UnderReview':
+        case 'ReturnedToReporter':
+          return AppTokens.statusReviewFg;
+        case 'Assigned':
+          return AppTokens.statusNewFg;
+        case 'InProgress':
+          return AppTokens.statusInProgressFg;
+        case 'Resolved':
+          return AppTokens.statusResolvedFg;
+        case 'Rejected':
+          return AppTokens.statusRejectedFg;
+        default:
+          return AppTokens.textSecondary;
+      }
+    }
+
+وفي أي ملف كان بيستخدم `AppColors.statusColor(...)`: استورد `../core/theme/app_tokens.dart`
+واستخدم `statusFg(...)`.
+
+بعد ما تخلص: `rg "AppColors" lib` لازم يرجّع صفر نتيجة.
+
+■ 2.3 — `lib/services/auth_service.dart` — استبدل الملف بالكامل بالمحتوى ده:
+
+    import 'package:dio/dio.dart';
+    import 'package:shared_preferences/shared_preferences.dart';
+
+    class AccountPendingException implements Exception {
+      final String message;
+      AccountPendingException(this.message);
+      @override
+      String toString() => message;
+    }
+
+    class AccountRejectedException implements Exception {
+      final String message;
+      AccountRejectedException(this.message);
+      @override
+      String toString() => message;
+    }
+
+    class AuthService {
+      static const String baseUrl = String.fromEnvironment(
+        'API_BASE_URL',
+        defaultValue: 'http://localhost:8000',
+      );
+
+      final Dio _dio = Dio(BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 90),
+        headers: {'Accept': 'application/json'},
+      ));
+
+      /// تسجيل طالب: multipart + صورة كارنيه إجبارية
+      Future<Map<String, dynamic>> register({
+        required String universityId,
+        required String password,
+        required String cardImagePath,
+        String? email,
+        String? phoneNumber,
+        String? department,
+      }) async {
+        final form = FormData();
+        form.fields.add(MapEntry('universityId', universityId.trim()));
+        form.fields.add(MapEntry('password', password));
+        if (email != null && email.trim().isNotEmpty) {
+          form.fields.add(MapEntry('email', email.trim()));
+        }
+        if (phoneNumber != null && phoneNumber.trim().isNotEmpty) {
+          form.fields.add(MapEntry('phoneNumber', phoneNumber.trim()));
+        }
+        if (department != null && department.trim().isNotEmpty) {
+          form.fields.add(MapEntry('department', department.trim()));
+        }
+        form.files.add(MapEntry(
+          'cardImage',
+          await MultipartFile.fromFile(
+            cardImagePath,
+            filename: cardImagePath.split('/').last,
+          ),
+        ));
+
+        try {
+          final res = await _dio.post(
+            '/api/v1/auth/register',
+            data: form,
+            options: Options(contentType: 'multipart/form-data'),
+          );
+          return res.data as Map<String, dynamic>;
+        } on DioException catch (e) {
+          throw _detailMessage(e);
+        }
+      }
+
+      Future<Map<String, dynamic>> login({
+        required String universityId,
+        required String password,
+      }) async {
+        final form = FormData.fromMap({
+          'username': universityId.trim(),
+          'password': password,
+        });
+
+        try {
+          final res = await _dio.post(
+            '/api/v1/auth/login',
+            data: form,
+            options: Options(contentType: 'application/x-www-form-urlencoded'),
+          );
+          final data = res.data as Map<String, dynamic>;
+          final token = data['access_token'] as String?;
+          final userId = data['userId'] as String?;
+          final role = (data['role'] as String?) ?? 'student';
+          final team = data['team'] as String?;
+          final isSupervisor = data['isTeamSupervisor'] == true;
+
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('jwt_token', token ?? '');
+          await prefs.setString('user_id', userId ?? '');
+          await prefs.setString('user_role', role);
+          await prefs.setString('user_team', team ?? '');
+          await prefs.setBool('is_team_supervisor', isSupervisor);
+
+          return {
+            'token': token,
+            'userId': userId,
+            'role': role,
+            'team': team,
+            'isTeamSupervisor': isSupervisor,
+          };
+        } on DioException catch (e) {
+          final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+          if (detail is Map) {
+            final code = detail['code'];
+            final message = (detail['message'] ?? '').toString();
+            if (code == 'ACCOUNT_PENDING') throw AccountPendingException(message);
+            if (code == 'ACCOUNT_REJECTED') throw AccountRejectedException(message);
+            if (code == 'ACCOUNT_DISABLED') throw AccountRejectedException(message);
+          }
+          throw _detailMessage(e);
+        }
+      }
+
+      String _detailMessage(DioException e) {
+        final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+        if (detail is String) return detail;
+        if (detail is Map) return (detail['message'] ?? 'خطأ غير معروف').toString();
+        return 'تعذر الاتصال بالسيرفر';
+      }
+
+      Future<void> logout() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('jwt_token');
+        await prefs.remove('user_id');
+        await prefs.remove('user_role');
+        await prefs.remove('user_team');
+        await prefs.remove('is_team_supervisor');
+      }
+
+      Future<String?> getToken() async =>
+          (await SharedPreferences.getInstance()).getString('jwt_token');
+
+      Future<String?> getUserId() async =>
+          (await SharedPreferences.getInstance()).getString('user_id');
+
+      Future<String?> getUserRole() async =>
+          (await SharedPreferences.getInstance()).getString('user_role');
+
+      Future<String?> getUserTeam() async =>
+          (await SharedPreferences.getInstance()).getString('user_team');
+
+      Future<bool> getIsTeamSupervisor() async =>
+          (await SharedPreferences.getInstance()).getBool('is_team_supervisor') ?? false;
+    }
+
+ممنوع يفضل أي أثر لـ `registerLawyer` أو `nationalId` أو `syndicateId` في الملف.
+
+■ 2.4 — `lib/providers/auth_provider.dart`
+- سطر 15: `String _selectedRole = 'citizen';` → `String _selectedRole = 'student';`
+- ضيف حقول وجيترز: `String? _team; bool _isTeamSupervisor = false;` مع `get team` و`get isTeamSupervisor`، واملأهم من `AuthService.getUserTeam()` و`getIsTeamSupervisor()` في `_loadToken()`.
+- استبدل `register(...)` بالتوقيع ده (وامسح `registerLawyer` بالكامل):
+
+    Future<void> register({
+      required String universityId,
+      required String password,
+      required String cardImagePath,
+      String? email,
+      String? phoneNumber,
+      String? department,
+    }) async {
+      _isLoading = true;
+      notifyListeners();
+      try {
+        await _authService.register(
+          universityId: universityId,
+          password: password,
+          cardImagePath: cardImagePath,
+          email: email,
+          phoneNumber: phoneNumber,
+          department: department,
+        );
+      } finally {
+        _isLoading = false;
+        notifyListeners();
+      }
+    }
+
+- في `login(...)` بعد النجاح: `_selectedRole = result['role'] ?? 'student'; _team = result['team']; _isTeamSupervisor = result['isTeamSupervisor'] == true;` وخزّنهم.
+- `loginWithBiometrics`: غيّر `creds['nationalId']` لـ `creds['universityId']` (وفي `BiometricService` نفس التغيير لو مستخدم المفتاح ده).
+- `login(String nationalId, String password)` → `login(String universityId, String password)`، وجواها `_authService.login(universityId: universityId, password: password)`، وخزّن بيانات البيومتريك بـ `saveCredentials(universityId: ..., password: ...)`.
+
+■ 2.4ب — تغيير `nationalId` لـ `universityId` في كل التطبيق
+اعمل rename للمُعرِّف `nationalId` → `universityId` في الملفات دي بالكامل (بما فيها مفاتيح الـ map المخزنة):
+- `lib/providers/auth_provider.dart`
+- `lib/screens/login_screen.dart` (`_nationalIdController` → `_universityIdController`، واللابل، ونداء `login`)
+- `lib/services/biometric_service.dart` (الباراميتر والمفتاح `_keyNationalId` → `_keyUniversityId`، والمفتاح المخزّن `'nationalId'` → `'universityId'`)
+- أي شاشة تانية فيها `nationalId` (شوف `rg nationalId lib`).
+ملاحظة تتحط في التقرير: البيانات البيومترية المخزّنة قبل التغيير بتبقى غير صالحة، فالمستخدم يعمل دخول عادي مرة واحدة.
+
+■ 2.4ج — `lib/screens/login_screen.dart` — معالجة الحساب غير المفعّل
+حول نداء `login(...)`:
+
+    try {
+      await context.read<AuthProvider>().login(universityId, password);
+    } on AccountPendingException catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => PendingActivationScreen(message: e.message),
+      ));
+    } on AccountRejectedException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+
+(استورد `../services/auth_service.dart` و`pending_activation_screen.dart`. ولو `PendingActivationScreen`
+مش بياخد `message`، ضيف له باراميتر اختياري `String? message` واعرضه تحت العنوان.)
+
+■ 2.5 — `lib/models/models.dart`
+`UserModel`: امسح `lawyerId`, `lawyerQrCode`, `syndicateId` من الحقول ومن `fromJson`.
+`ReportModel`: امسح `lawyerId`, `lawyerSignature`, `lawyerFeedback`, `isUrgentEscalation`.
+وضيف الحقول دي (ومن `json[...]` بنفس الأسماء، مع بديل snake_case زي الموجود):
+
+    final String buildingId;
+    final String? buildingName;
+    final String? locationDetail;
+    final String priority;          // low | normal | high | urgent
+    final String team;              // security | maintenance | cleaning | medical
+    final String? assignedToId;
+    final bool isAnonymous;
+    final String? securityNote;
+    final int hoursOpen;
+    final bool isOverdue;
+
+وابني في `fromJson`:
+    buildingId: json['buildingId'] ?? json['building_id'] ?? '',
+    buildingName: json['buildingName'] ?? json['building_name'],
+    locationDetail: json['locationDetail'] ?? json['location_detail'],
+    priority: json['priority'] ?? 'normal',
+    team: json['team'] ?? 'security',
+    assignedToId: json['assignedToId'] ?? json['assigned_to_id'],
+    isAnonymous: json['isAnonymous'] ?? json['is_anonymous'] ?? false,
+    securityNote: json['securityNote'] ?? json['security_note'] ?? json['officerNote'],
+    hoursOpen: (json['hoursOpen'] as num?)?.toInt() ?? 0,
+    isOverdue: json['isOverdue'] == true,
+
+واحذف أي استخدام لـ `officerNote` في الشاشات واستبدله بـ `securityNote`.
+
+■ 2.6 — `lib/services/report_service.dart` — استبدل الملف بالكامل:
+
+    import 'package:dio/dio.dart';
+    import 'package:shared_preferences/shared_preferences.dart';
+    import 'dart:convert';
+    import '../models/models.dart';
+    import 'auth_service.dart';
+
+    class ReportService {
+      static const String baseUrl = AuthService.baseUrl;
+
+      final Dio _dio = Dio(BaseOptions(
+        baseUrl: baseUrl,
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 90),
+      ));
+
+      Options _auth(String token) =>
+          Options(headers: {'Authorization': 'Bearer $token'});
+
+      Future<ReportModel> createReport({
+        required String title,
+        required String description,
+        required String categoryId,
+        required String buildingId,
+        required String token,
+        String? locationDetail,
+        String? location,
+        String priority = 'normal',
+        bool isAnonymous = false,
+        String? transcribedVoiceText,
+        List<String>? filePaths,
+      }) async {
+        final form = FormData.fromMap({
+          'title': title,
+          'descriptionText': description,
+          'categoryId': categoryId,
+          'buildingId': buildingId,
+          'priority': priority,
+          'isAnonymous': isAnonymous.toString(),
+          if (locationDetail != null && locationDetail.isNotEmpty)
+            'locationDetail': locationDetail,
+          if (location != null && location.isNotEmpty) 'location': location,
+          if (transcribedVoiceText != null && transcribedVoiceText.isNotEmpty)
+            'transcribedVoiceText': transcribedVoiceText,
+        });
+
+        if (filePaths != null) {
+          for (final path in filePaths) {
+            form.files.add(MapEntry(
+              'files',
+              await MultipartFile.fromFile(path, filename: path.split('/').last),
+            ));
+          }
+        }
+
+        try {
+          final res = await _dio.post(
+            '/api/v1/reports/',
+            data: form,
+            options: Options(
+              contentType: 'multipart/form-data',
+              headers: {'Authorization': 'Bearer $token'},
+            ),
+          );
+          return ReportModel.fromJson(res.data as Map<String, dynamic>);
+        } on DioException catch (e) {
+          throw _message(e);
+        }
+      }
+
+      Future<List<ReportModel>> getMyReports(String token, {bool forceRefresh = false}) async {
+        final prefs = await SharedPreferences.getInstance();
+        const cacheKey = 'cached_my_reports';
+        if (!forceRefresh) {
+          final cached = prefs.getString(cacheKey);
+          if (cached != null) {
+            try {
+              return (jsonDecode(cached) as List)
+                  .map((j) => ReportModel.fromJson(j as Map<String, dynamic>))
+                  .toList();
+            } catch (_) {}
+          }
+        }
+        try {
+          final res = await _dio.get('/api/v1/reports/me', options: _auth(token));
+          final list = (res.data as List)
+              .map((j) => ReportModel.fromJson(j as Map<String, dynamic>))
+              .toList();
+          await prefs.setString(cacheKey, jsonEncode(res.data));
+          return list;
+        } on DioException catch (e) {
+          throw _message(e);
+        }
+      }
+
+      Future<ReportModel> getReportById(String token, String reportId) async {
+        try {
+          final res = await _dio.get('/api/v1/reports/$reportId', options: _auth(token));
+          return ReportModel.fromJson(res.data as Map<String, dynamic>);
+        } on DioException catch (e) {
+          throw _message(e);
+        }
+      }
+
+      Future<ReportModel> updateReport({
+        required String reportId,
+        required String token,
+        String? title,
+        String? description,
+        String? locationDetail,
+        String? buildingId,
+      }) async {
+        try {
+          final res = await _dio.put(
+            '/api/v1/reports/$reportId',
+            data: {
+              if (title != null) 'title': title,
+              if (description != null) 'descriptionText': description,
+              if (locationDetail != null) 'locationDetail': locationDetail,
+              if (buildingId != null) 'buildingId': buildingId,
+            },
+            options: _auth(token),
+          );
+          return ReportModel.fromJson(res.data as Map<String, dynamic>);
+        } on DioException catch (e) {
+          throw _message(e);
+        }
+      }
+
+      Future<void> deleteReport(String token, String reportId) async {
+        await _dio.delete('/api/v1/reports/$reportId', options: _auth(token));
+      }
+
+      Future<List<StatusHistoryModel>> getHistory(String token, String reportId) async {
+        final res = await _dio.get('/api/v1/reports/$reportId/history', options: _auth(token));
+        return (res.data as List)
+            .map((j) => StatusHistoryModel.fromJson(j as Map<String, dynamic>))
+            .toList();
+      }
+
+      Future<List<Map<String, dynamic>>> getMessages(String token, String reportId) async {
+        final res = await _dio.get('/api/v1/reports/$reportId/messages', options: _auth(token));
+        return (res.data as List).cast<Map<String, dynamic>>();
+      }
+
+      Future<Map<String, dynamic>> sendMessage(
+          String token, String reportId, String text) async {
+        final res = await _dio.post(
+          '/api/v1/reports/$reportId/messages',
+          data: {'messageText': text},
+          options: _auth(token),
+        );
+        return res.data as Map<String, dynamic>;
+      }
+
+      Future<String> transcribeVoice(String token, String filePath) async {
+        final form = FormData.fromMap({
+          'file': await MultipartFile.fromFile(filePath, filename: filePath.split('/').last),
+        });
+        final res = await _dio.post(
+          '/api/v1/voice/transcribe',
+          data: form,
+          options: Options(
+            contentType: 'multipart/form-data',
+            headers: {'Authorization': 'Bearer $token'},
+          ),
+        );
+        return (res.data['text'] ?? '') as String;
+      }
+
+      String _message(DioException e) {
+        final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+        if (detail is String) return detail;
+        if (detail is Map) return (detail['message'] ?? 'خطأ').toString();
+        return 'تعذر الاتصال بالسيرفر';
+      }
+    }
+
+ضيف `StatusHistoryModel` في `lib/models/models.dart`:
+    class StatusHistoryModel {
+      final String statusHistoryId;
+      final String reportId;
+      final String? fromStatus;
+      final String toStatus;
+      final String? changedById;
+      final String? note;
+      final DateTime createdAt;
+      StatusHistoryModel({required this.statusHistoryId, required this.reportId,
+        this.fromStatus, required this.toStatus, this.changedById, this.note,
+        required this.createdAt});
+      factory StatusHistoryModel.fromJson(Map<String, dynamic> j) => StatusHistoryModel(
+        statusHistoryId: j['statusHistoryId'] ?? '',
+        reportId: j['reportId'] ?? '',
+        fromStatus: j['fromStatus'],
+        toStatus: j['toStatus'] ?? '',
+        changedById: j['changedById'],
+        note: j['note'],
+        createdAt: j['createdAt'] != null ? DateTime.parse(j['createdAt']) : DateTime.now(),
+      );
+    }
+
+■ 2.7 — `lib/services/security_service.dart` (كلاس `OfficerService` يفضل بنفس الاسم)
+استبدل كل المسارات:
+- `/api/v1/officer/dashboard/stats` → `/api/v1/security/dashboard/stats`
+- `/api/v1/officer/reports/nearby` → `/api/v1/security/reports`
+- `/api/v1/officer/location/name` → `/api/v1/security/location/name`
+وضيف الدوال دي بنفس أسلوب الملف:
+- `getTeamMembers()` → `GET /api/v1/security/team/members`
+- `assignReport(reportId, assignedToId, {priority})` → `POST /api/v1/security/reports/$reportId/assign` بجسم `{"assignedToId": ..., "priority": ...}`
+- `changeTeam(reportId, team)` → `PATCH /api/v1/security/reports/$reportId/team` بجسم `{"team": team}`
+- `getReport(reportId)` → `GET /api/v1/security/reports/$reportId`
+- `updateStatus(reportId, status, {securityNote, priority, assignedToId})` → `PUT /api/v1/reports/$reportId/status`
+- `getPendingAccounts()` → `GET /api/v1/users/pending`
+- `approveAccount(userId)` → `POST /api/v1/users/$userId/approve`
+- `rejectAccount(userId, reason)` → `POST /api/v1/users/$userId/reject` بجسم `{"reason": ...}`
+وابني `baseUrl` من `AuthService.baseUrl` (مش ثابت).
+
+■ 2.8 — `lib/screens/report_form.dart`
+- سطر 30: `String _selectedCategory = 'environmental';` → `String _selectedCategory = ReportOptions.categories.first;`
+- ضيف في الفورم (قبل زر الإرسال) ٤ عناصر:
+  1) `DropdownButtonFormField<String>` للمبنى، عناصره من `Building.fallback` في `lib/core/constants/buildings.dart` (اسم الكلاس `Building` والقائمة الثابتة اسمها `fallback`)، وقيمته `_selectedBuilding`، إجباري (لازم يكون مختار قبل الإرسال، وإلا رسالة «اختر المبنى»).
+  2) `TextField` لـ «مكان بالتفصيل» → `_locationDetail`.
+  3) اختيار الأولوية (SegmentedButton أو ChoiceChips) من `ReportOptions.priorities` مع `_selectedPriority = 'normal'`.
+  4) `SwitchListTile` «بلاغ مجهول» → `_isAnonymous`.
+- استبدل نداء `createReport(...)` بالنداء الجديد: `categoryId`, `buildingId: _selectedBuilding`, `locationDetail: _locationDetail`, `priority: _selectedPriority`, `isAnonymous: _isAnonymous`, `filePaths: ...` (مسارات الملفات المختارة، مش bytes). ممنوع تبعت `sendToLawyer`.
+- لو الشاشة بتستخدم `file_picker` بترجّع bytes: حوّل لمسارات عن طريق حفظها في `getTemporaryDirectory()` من `path_provider` وبعدين ابعت المسارات.
+
+■ 2.9 — `lib/screens/register_screen.dart` — إعادة كتابة التسجيل
+- امسح أي نداء لـ `registerLawyer`.
+- الحقول: الرقم الجامعي (إجباري)، كلمة السر + تأكيد (إجباري)، الإيميل (اختياري)، الموبايل (اختياري)، القسم (اختياري، Dropdown من المباني الأكاديمية في `buildings.dart` حيث `isAcademic == true`).
+- صورة الكارنيه إجبارية:
+    final picker = ImagePicker();
+    final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (picked != null) setState(() => _cardPath = picked.path);
+  مع معاينة مصغّرة (`Image.file(File(_cardPath!))`) وزر «إعادة اختيار»، وزر «كاميرا» كمان (`ImageSource.camera`).
+  (استورد `package:image_picker/image_picker.dart` و`dart:io`.)
+- زر «إنشاء الحساب» معطّل لحد ما: الرقم الجامعي + كلمة السر + تأكيد مطابق + `_cardPath != null`.
+- عند النجاح: امسح الفورم وروح لـ `PendingActivationScreen` (الملف موجود: `lib/screens/pending_activation_screen.dart`) برسالة «حسابك في انتظار موافقة الإدارة».
+- لو `AuthProvider.register` رمى خطأ: اعرض نص الخطأ في SnackBar.
+
+■ 2.10 — `lib/main.dart`
+- امسح imports سطور 9, 10, 14 (زي 2.1)، واستورد `screens/security_console_screen.dart`.
+- سطر 19: امسح `await PushNotificationService().initialize();`.
+- استبدل بلوك التوجيه (سطور 85-95) بـ:
+
+    if (auth.isAuthenticated) {
+      if (!auth.biometricVerified) {
+        return const BiometricGateScreen();
+      }
+      if (auth.selectedRole == 'security' || auth.selectedRole == 'admin') {
+        return const OfficerDashboardScreen();
+      }
+      return const MainNavigationScreen();
+    }
+    return const LoginScreen();
+
+- في `ThemeData` (سطور 53-75): استبدل الألوان الثابتة بـ `AppTokens`:
+  `colorScheme: ColorScheme.fromSeed(seedColor: AppTokens.blue600, primary: AppTokens.navy900, secondary: AppTokens.turquoise500)`
+  و`fontFamily: 'NotoKufiArabic'` (مع إضافة الخط في `pubspec.yaml` من `assets/fonts/` لو موجود، وإلا سيبه واذكره في «مش متأكد»).
+- غيّر `title: 'MoI Reporting System'` → `'HTI Reporting'`.
+
+■ 2.11 — `lib/screens/main_navigation.dart`
+- import سطر 13 → `assistant_screen.dart` (زي 2.1).
+- الأيقونة `Icons.gavel_outlined` ولابل «Legal AI» → `Icons.support_agent` ولابل من l10n مفتاح `assistantTitle`.
+- الألوان الثابتة (زي `Color(0xFF1E3A8A)`) → `AppTokens.blue600` / `AppTokens.navy900`.
+- لو الصفحة الأولى (`DashboardScreen`) فيها كروت lawyer أو «إرسال لمحامي»: امسحها.
+
+■ 2.12 — `lib/l10n/app_localizations.dart`
+- امسح المفاتيح: `lawyer`, `citizen`, `ministry`, `syndicate`, `nationalId`, وأي مفتاح فيه `lawyer` أو `advocate` أو `officer` (في العربي والإنجليزي).
+- ضيف (عربي/إنجليزي) لو مش موجودين:
+  `appTitle` (بلاغات HTI / HTI Reporting)، `universityName`، `studentId` (الرقم الجامعي / University ID)، `universityCard` (صورة كارنيه الجامعة / University ID photo)، `pendingActivation` (حسابك في انتظار الموافقة / Account pending approval)، `building` (المبنى / Building)، `selectBuilding`، `locationDetail` (مكان بالتفصيل / Location details)، `priority` (الأولوية / Priority)، `priorityLow/Normal/High/Urgent`، `anonymousReport` (بلاغ مجهول / Anonymous report)، `team` (الفريق / Team)، `assignTo` (تعيين إلى / Assign to)، `reportTimeline` (سجل البلاغ / Report timeline)، `securityConsole` (كابينة الأمن / Security console)، `securityNote` (ملاحظة الأمن / Security note)، `overdue` (متأخر / Overdue)، `pendingAccounts` (طلبات التفعيل / Pending accounts)، `approve` (موافقة / Approve)، `reject` (رفض / Reject).
+
+■ 2.13 — حذف المكرر
+- بعد ما تخلص 2.1-2.12: `rg "package:moi_reporting_app/theme/" lib` و`rg "lib/theme"` — لو مفيش استخدام، امسح `lib/theme/` بالكامل (فيه `app_tokens.dart` و`app_theme.dart` مكررين لـ `lib/core/theme/`).
+- `rg "AppColors|lawyer|Lawyer|citizen|Citizen|push_notification" lib` لازم يرجّع صفر نتيجة (غير كلمة `citizen` لو ظهرت في تعليق، وامسحها كمان).
+
+commit: `feat(app): convert Flutter app to HTI (roles, auth, reports, design tokens)`
+
+────────────────────────────────────────────────────────────────────────────
+المرحلة 3 — تحويل hti-dashboard (ريبو منفصل)
+────────────────────────────────────────────────────────────────────────────
+
+■ 3.1 `lib/core/api_paths.dart` — استبدل الملف بالكامل:
+
+    class ApiPaths {
+      static const String baseUrl = String.fromEnvironment(
+        'API_BASE_URL',
+        defaultValue: 'http://localhost:8000',
+      );
+      static const String login = '$baseUrl/api/v1/auth/login';
+      static const String listAllReports = '$baseUrl/api/v1/reports/';
+      static const String listBuildings = '$baseUrl/api/v1/buildings/';
+      static const String listUsers = '$baseUrl/api/v1/users/list';
+      static const String pendingUsers = '$baseUrl/api/v1/users/pending';
+      static const String approveUser = '$baseUrl/api/v1/users/'; // + {id}/approve
+      static const String byBuilding = '$baseUrl/api/v1/admin/dashboard/by-building';
+      static const String byTeam = '$baseUrl/api/v1/admin/dashboard/by-team';
+      static const String overdueReports = '$baseUrl/api/v1/admin/reports/overdue';
+      static const String securityStats = '$baseUrl/api/v1/security/dashboard/stats';
+      static String reportById(String id) => '$baseUrl/api/v1/reports/$id';
+      static String reportStatus(String id) => '$baseUrl/api/v1/reports/$id/status';
+      static String approve(String id) => '$baseUrl/api/v1/users/$id/approve';
+      static String reject(String id) => '$baseUrl/api/v1/users/$id/reject';
+    }
+
+■ 3.2 امسح المسارات القديمة من كل الـ cubits:
+- `/api/v1/reports/user/` → `/api/v1/reports/me`
+- `/api/v1/admin/dashboard/hot/categorycount` و`/cold/*` و`/monthly-*` → استخدم `byBuilding` و`byTeam` و`overdueReports` (من الـ Ops DB، مش محتاجة analytics DB).
+- أي `/api/v1/officer/*` → `/api/v1/security/*`.
+
+■ 3.3 `lib/presentation/admin/utils/role_helper.dart` — استبدل `switch` الأدوار بـ:
+    case "admin": → بنفسجي + `Icons.admin_panel_settings`
+    case "security": → أزرق (`AppTokens.blue600`) + `Icons.shield_outlined`
+    case "student": → أخضر + `Icons.school_outlined`
+    default: رمادي
+واحذف `Officer` و`Citizen` خالص.
+
+■ 3.4 امسح مجلد `lib/presentation/screens/officer_dashboard/` بالكامل (٣ ملفات) وامسح أي `import` بيشاور عليه، وأي شاشة كانت بتستخدمه (المسار الجديد: `lib/presentation/admin/reports_page.dart`).
+
+■ 3.5 الهوية البصرية (مدار ليلي) — ضيف `lib/core/app_tokens.dart` بالـ tokens دي واستخدمها بدل أي لون ثابت:
+    navy #181D38 · indigo #2B296A · blue #1371B8 · turquoise #06BBCC · yellow #FFF200 · beige #EAE4D6
+    خلفية #F3F5FA · سطح #FFFFFF · حدود #E6EAF1 · نص ثانوي #6F7690
+    خط: Noto Kufi Arabic
+    زوايا: كارت 20، زر 16، حقل 16، شيب 18
+    ممنوع `Colors.blue` / `Colors.purple` / أي hex ثابت بره الملف ده.
+  وبعدها: `rg "Colors\.(blue|purple|green|orange)" lib` لازم يرجّع صفر.
+
+■ 3.6 في شاشة المستخدمين (`users_page.dart`): ضيف تاب «طلبات التفعيل» بيقرأ `pendingUsers`، وبكل صف: صورة الكارنيه (`universityCardUrl` — لو المسار نسبي ابدأه بـ `ApiPaths.baseUrl`)، وزرين Approve/Reject (Reject بيدخّل سبب).
+
+commit: `feat(dashboard): convert to HTI endpoints, roles and Orbit Night tokens`
+
+────────────────────────────────────────────────────────────────────────────
+المرحلة 4 — حذف الملفات الميتة (امسحهم بالمسار، واحد واحد)
+────────────────────────────────────────────────────────────────────────────
+
+في hti-reporting:
+1. `app/models/service_area.py` (موديل OfficerServiceArea مش مستخدم في أي حتة)
+2. `database/shema.sql` (قديم مكسور)
+3. `database/scripts/schema_ops.sql` (قديم بأنواع NVARCHAR ومصدر خطأ 1778)
+4. `database/alter_db.py`
+5. `database/alter_db_lawyer.py`
+6. `database/alter_db_officer.py`
+7. `database/migrate_add_hashedNationalId.sql`
+8. `database/migrate_add_report_columns.sql`
+9. `app.zip`
+10. `faiss_index/` (index.faiss + index.pkl — مش المفروض تتحفظ في git)
+11. `venv/` — شيله من الـ git: `git rm -r --cached venv`
+12. `.env` — شيله من الـ git: `git rm --cached .env` وضيف `.env` و`venv/` و`faiss_index/` و`app.zip` لـ `.gitignore`
+
+قبل حذف أي ملف من 1-8: `rg "<اسم الموديول أو الملف>" .` لازم يرجّع صفر استخدام. لو لقيت استخدام:
+سجّله في «مش متأكد» ومتمسحش.
+
+كمان: في `app/schemas/report.py` امسح `officerNote` (سطر 80) وعدّل `resolved_note()` (سطر 83) ليبقى `return self.securityNote or self.notes`.
+وفي `database/scripts/hti_schema_ops.sql`: امسح بلوك `CREATE TABLE dbo.OfficerServiceArea` بالكامل (الجدول مش مستخدم).
+
+commit: `chore: remove dead MoI files and stop tracking env/venv/faiss`
+
+────────────────────────────────────────────────────────────────────────────
+المرحلة 5 — التحقق (ممنوع تقول «خلص» قبل ما تشغّلها وتلزق ناتجها)
+────────────────────────────────────────────────────────────────────────────
+
+■ 5.1 الـ API
+    python -m compileall app
+    docker compose -f docker-compose.local.yml up -d --build api
+    docker compose -f docker-compose.local.yml logs --tail 40 api | grep -E "Schema verified|startup check failed"
+    # لازم: ✓ Schema verified (7 tables)
+
+    # تسجيل طالب بكارنيه (حط أي صورة jpg عندك باسم test_card.jpg)
+    curl -i -X POST http://localhost:8000/api/v1/auth/register \
+      -F universityId=20241234 -F password=Test@1234 \
+      -F phoneNumber=01000000000 -F cardImage=@test_card.jpg
+    # لازم: 201 + accountStatus=pending  (مش 500)
+
+    # دخول الطالب التجريبي
+    curl -s -X POST http://localhost:8000/api/v1/auth/login \
+      -d "username=20240001&password=Student@123" -H "Content-Type: application/x-www-form-urlencoded"
+    # لازم: access_token + role=student + userId (مش null)
+
+    # إنشاء بلاغ بمرفق
+    curl -i -X POST http://localhost:8000/api/v1/reports/ \
+      -H "Authorization: Bearer <TOKEN>" \
+      -F title="تجربة مرفق" -F descriptionText="اختبار رفع صورة مع البلاغ" \
+      -F buildingId=C -F categoryId=maintenance_faults -F priority=high \
+      -F files=@test_card.jpg
+    # لازم: 201 + attachments فيها عنصر واحد blobStorageUri غير فاضي
+
+    # البلاغات الشخصية + المباني
+    curl -s http://localhost:8000/api/v1/reports/me -H "Authorization: Bearer <TOKEN>"
+    curl -s http://localhost:8000/api/v1/buildings/
+
+    # البلاغ المجهول: دخول أمن ثم قراءة رسائل بلاغ مجهول
+    curl -s -X POST http://localhost:8000/api/v1/auth/login \
+      -d "username=20249901&password=Team@123" -H "Content-Type: application/x-www-form-urlencoded"
+    curl -i "http://localhost:8000/api/v1/reports/report-seed-0003/messages" \
+      -H "Authorization: Bearer <SECURITY_TOKEN>"
+    # لازم: 200، senderId = "مجهول"، ومفيش 500
+
+■ 5.2 التطبيق
+    cd moi_reporting_app
+    flutter pub get
+    flutter analyze
+    # لازم: 0 errors (warnings مسموحة بس اذكر عددها)
+    flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+    # جرّب: تسجيل حساب بكارنيه → رسالة «في انتظار الموافقة»، دخول طالب → إنشاء بلاغ بصورة → يظهر في «بلاغاتي»، دخول مشرف أمن → كابينة الأمن فيها البلاغ + تعيين + تغيير حالة.
+
+■ 5.3 الداشبورد
+    cd hti-dashboard
+    flutter pub get
+    flutter analyze
+    flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:8000
+    # جرّب: دخول أدمن → البلاغات + طلبات التفعيل + الإحصائيات (by-building / by-team).
+
+■ 5.4 فحوصات نصية
+    rg "AppColors|registerLawyer|sendToLawyer|nationalId|/api/v1/officer|/api/v1/lawyer|chatbot|azurewebsites" moi_reporting_app/lib hti-dashboard/lib app/
+    # لازم: صفر نتيجة
+
+────────────────────────────────────────────────────────────────────────────
+المرحلة 6 — التقرير النهائي (ده اللي بتسلّمه، مفيش كلام غيره)
+────────────────────────────────────────────────────────────────────────────
+
+اكتب في آخر الشغل جدولين فقط:
+
+أ) الملفات اللي اتغيّرت:
+| # | المسار | اتعمل فيه إيه | السطور |
+(سطر لكل ملف، بما فيهم ملفات الـ API الثلاثة وملفات Flutter والداشبورد)
+
+ب) الملفات اللي اتمسحت:
+| # | المسار | السبب | إيه اللي كان بيستخدمه |
+
+ج) قسم «مش متأكد»: أي حاجة لقيتها ومقررتش تلمسها (بسبب واحد: فيه استخدام، أو مش لاقي بديل).
+
+د) ناتج الأوامر من 5.1-5.4 ملزوق زي ما هو (مش ملخّص).
+
+ممنوع تقول «تم بنجاح» من غير الناتج. لو حاجة فشلت، اكتب إنها فشلت وسببها.
+════════════════════════════════════════════════════════════════════════════

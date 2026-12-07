@@ -1,185 +1,176 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import '../models/models.dart';
+import 'auth_service.dart';
 
 class ReportService {
-  // IMPORTANT: Replace this with your computer's IP address if testing on a real device
-  static const String baseUrl =
-      'https://moi-app-v2-c0bxdabgf7eteaab.israelcentral-01.azurewebsites.net/';
+  static const String baseUrl = AuthService.baseUrl;
 
   final Dio _dio = Dio(BaseOptions(
     baseUrl: baseUrl,
-    connectTimeout: const Duration(seconds: 10000),
-    receiveTimeout: const Duration(seconds: 10000),
+    connectTimeout: const Duration(seconds: 30),
+    receiveTimeout: const Duration(seconds: 90),
   ));
 
-  Future<Response> createReport({
+  Options _auth(String token) =>
+      Options(headers: {'Authorization': 'Bearer $token'});
+
+  Future<ReportModel> createReport({
     required String title,
     required String description,
     required String categoryId,
+    required String buildingId,
     required String token,
-    required String location,
-    bool sendToLawyer = false,
-    List<Uint8List>? fileBytesList,
-    List<String>? fileNamesList,
+    String? locationDetail,
+    String? location,
+    String priority = 'normal',
+    bool isAnonymous = false,
+    String? transcribedVoiceText,
+    List<String>? filePaths,
   }) async {
-    try {
-      FormData formData = FormData.fromMap({
-        'title': title,
-        'descriptionText': description,
-        'categoryId': categoryId,
-        'location': location,
-        'sendToLawyer': sendToLawyer.toString(),
-      });
+    final form = FormData.fromMap({
+      'title': title,
+      'descriptionText': description,
+      'categoryId': categoryId,
+      'buildingId': buildingId,
+      'priority': priority,
+      'isAnonymous': isAnonymous.toString(),
+      if (locationDetail != null && locationDetail.isNotEmpty)
+        'locationDetail': locationDetail,
+      if (location != null && location.isNotEmpty) 'location': location,
+      if (transcribedVoiceText != null && transcribedVoiceText.isNotEmpty)
+        'transcribedVoiceText': transcribedVoiceText,
+    });
 
-      if (fileBytesList != null && fileNamesList != null) {
-        for (int i = 0; i < fileBytesList.length; i++) {
-          formData.files.add(MapEntry(
-            'files',
-            MultipartFile.fromBytes(
-              fileBytesList[i],
-              filename: fileNamesList[i],
-            ),
-          ));
-        }
+    if (filePaths != null) {
+      for (final path in filePaths) {
+        form.files.add(MapEntry(
+          'files',
+          await MultipartFile.fromFile(path, filename: path.split('/').last),
+        ));
       }
+    }
 
-      return await _dio.post(
+    try {
+      final res = await _dio.post(
         '/api/v1/reports/',
-        data: formData,
+        data: form,
         options: Options(
           contentType: 'multipart/form-data',
-          headers: {
-            'Authorization': 'Bearer $token',
-          },
+          headers: {'Authorization': 'Bearer $token'},
         ),
       );
-    } catch (e) {
-      rethrow;
+      return ReportModel.fromJson(res.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _message(e);
     }
   }
 
-  Future<List<ReportModel>> getUserReports(String token, String userId, {bool forceRefresh = false}) async {
+  Future<List<ReportModel>> getMyReports(String token, {bool forceRefresh = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final cacheKey = 'cached_user_reports_$userId';
-
+    const cacheKey = 'cached_my_reports';
     if (!forceRefresh) {
-      final cachedData = prefs.getString(cacheKey);
-      if (cachedData != null) {
+      final cached = prefs.getString(cacheKey);
+      if (cached != null) {
         try {
-          final List decoded = jsonDecode(cachedData);
-          return decoded.map((json) => ReportModel.fromJson(json)).toList();
+          return (jsonDecode(cached) as List)
+              .map((j) => ReportModel.fromJson(j as Map<String, dynamic>))
+              .toList();
         } catch (_) {}
       }
     }
-
     try {
-      final response = await _dio.get(
-        '/api/v1/reports/user/$userId',
-        options: Options(
-          headers: {
-            'Authorization': 'Bearer $token',
-          },
-        ),
-      );
-
-      // The backend returns a ReportListResponse object with a 'reports' field
-      final List reportsJson = response.data['reports'] ?? [];
-
-      // Save to local cache
-      await prefs.setString(cacheKey, jsonEncode(reportsJson));
-
-      return reportsJson.map((json) => ReportModel.fromJson(json)).toList();
-    } catch (e) {
-      // Fallback to cache on error if not already returned
-      final cachedData = prefs.getString(cacheKey);
-      if (cachedData != null) {
-        try {
-          final List decoded = jsonDecode(cachedData);
-          return decoded.map((json) => ReportModel.fromJson(json)).toList();
-        } catch (_) {}
-      }
-      rethrow;
+      final res = await _dio.get('/api/v1/reports/me', options: _auth(token));
+      final list = (res.data as List)
+          .map((j) => ReportModel.fromJson(j as Map<String, dynamic>))
+          .toList();
+      await prefs.setString(cacheKey, jsonEncode(res.data));
+      return list;
+    } on DioException catch (e) {
+      throw _message(e);
     }
   }
 
   Future<ReportModel> getReportById(String token, String reportId) async {
     try {
-      final response = await _dio.get(
-        '/api/v1/reports/$reportId',
-        options: Options(
-          headers: {
-            'Authorization': 'Bearer $token',
-          },
-        ),
-      );
-      debugPrint('=== CITIZEN GET REPORT RESPONSE ===');
-      debugPrint('Report JSON response: ${response.data}');
-      return ReportModel.fromJson(response.data);
-    } catch (e) {
-      debugPrint('Citizen getReportById error: $e');
-      rethrow;
+      final res = await _dio.get('/api/v1/reports/$reportId', options: _auth(token));
+      return ReportModel.fromJson(res.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _message(e);
     }
   }
 
-  Future<String> transcribeVoice(
-      Uint8List audioBytes, String fileName, String token) async {
-    try {
-      FormData formData = FormData.fromMap({
-        'file': MultipartFile.fromBytes(
-          audioBytes,
-          filename: fileName,
-        ),
-      });
-
-      final response = await _dio.post(
-        '/api/v1/voice/transcribe',
-        data: formData,
-        options: Options(
-          contentType: 'multipart/form-data',
-          headers: {
-            'Authorization': 'Bearer $token',
-          },
-        ),
-      );
-
-      return response.data['text'] ?? '';
-    } catch (e) {
-      print('DEBUG: Transcribe error: $e');
-      rethrow;
-    }
-  }
-
-  Future<Response> updateReport({
+  Future<ReportModel> updateReport({
     required String reportId,
     required String token,
-    required String title,
-    required String description,
-    required String location,
-    required String categoryId,
+    String? title,
+    String? description,
+    String? locationDetail,
+    String? buildingId,
   }) async {
     try {
-      FormData formData = FormData.fromMap({
-        'title': title,
-        'descriptionText': description,
-        'location': location,
-        'categoryId': categoryId,
-      });
-
-      return await _dio.put(
+      final res = await _dio.put(
         '/api/v1/reports/$reportId',
-        data: formData,
-        options: Options(
-          contentType: 'multipart/form-data',
-          headers: {
-            'Authorization': 'Bearer $token',
-          },
-        ),
+        data: {
+          if (title != null) 'title': title,
+          if (description != null) 'descriptionText': description,
+          if (locationDetail != null) 'locationDetail': locationDetail,
+          if (buildingId != null) 'buildingId': buildingId,
+        },
+        options: _auth(token),
       );
-    } catch (e) {
-      rethrow;
+      return ReportModel.fromJson(res.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw _message(e);
     }
+  }
+
+  Future<void> deleteReport(String token, String reportId) async {
+    await _dio.delete('/api/v1/reports/$reportId', options: _auth(token));
+  }
+
+  Future<List<StatusHistoryModel>> getHistory(String token, String reportId) async {
+    final res = await _dio.get('/api/v1/reports/$reportId/history', options: _auth(token));
+    return (res.data as List)
+        .map((j) => StatusHistoryModel.fromJson(j as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> getMessages(String token, String reportId) async {
+    final res = await _dio.get('/api/v1/reports/$reportId/messages', options: _auth(token));
+    return (res.data as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> sendMessage(
+      String token, String reportId, String text) async {
+    final res = await _dio.post(
+      '/api/v1/reports/$reportId/messages',
+      data: {'messageText': text},
+      options: _auth(token),
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<String> transcribeVoice(String token, String filePath) async {
+    final form = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath, filename: filePath.split('/').last),
+    });
+    final res = await _dio.post(
+      '/api/v1/voice/transcribe',
+      data: form,
+      options: Options(
+        contentType: 'multipart/form-data',
+        headers: {'Authorization': 'Bearer $token'},
+      ),
+    );
+    return (res.data['text'] ?? '') as String;
+  }
+
+  String _message(DioException e) {
+    final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
+    if (detail is String) return detail;
+    if (detail is Map) return (detail['message'] ?? 'خطأ').toString();
+    return 'تعذر الاتصال بالسيرفر';
   }
 }

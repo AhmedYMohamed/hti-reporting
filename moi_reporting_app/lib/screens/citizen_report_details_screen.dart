@@ -10,7 +10,7 @@ import '../l10n/app_localizations.dart';
 import '../widgets/smart_network_image/smart_network_image.dart';
 import '../widgets/report_chat_widget.dart';
 import '../widgets/language_switcher_button.dart';
-import 'app_colors.dart';
+import '../core/theme/app_tokens.dart';
 
 class CitizenReportDetailsScreen extends StatefulWidget {
   final String reportId;
@@ -106,14 +106,14 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
     final loc = AppLocalizations.of(context);
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppTokens.bg,
       appBar: AppBar(
         title: Text(
           loc?.translate('reportDetailsTitle') ?? 'تفاصيل البلاغ',
           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppColors.headerGradient),
+          decoration: const BoxDecoration(gradient: AppTokens.heroGradient),
         ),
         iconTheme: const IconThemeData(color: Colors.white),
         elevation: 2,
@@ -133,7 +133,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
             return const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
+              child: CircularProgressIndicator(color: AppTokens.blue600),
             );
           } else if (snapshot.hasError && !snapshot.hasData) {
             return Center(
@@ -142,17 +142,17 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.error_outline, size: 54, color: AppColors.statusRejected),
+                    const Icon(Icons.error_outline, size: 54, color: AppTokens.statusRejectedFg),
                     const SizedBox(height: 16),
                     Text(
                       '${loc?.translate('failedToLoadReport') ?? 'فشل في تحميل البلاغ'}: ${snapshot.error}',
-                      style: const TextStyle(color: AppColors.textSecondary),
+                      style: const TextStyle(color: AppTokens.textSecondary),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 20),
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
+                        backgroundColor: AppTokens.blue600,
                       ),
                       icon: const Icon(Icons.refresh, color: Colors.white),
                       label: Text(loc?.translate('refresh') ?? 'تحديث', style: const TextStyle(color: Colors.white)),
@@ -283,7 +283,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
       child: Container(
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppTokens.surface,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -295,13 +295,13 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
-                    color: AppColors.brightTealBlue.withValues(alpha: 0.12),
+                    color: AppTokens.blue600.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     '#${report.reportId}',
                     style: const TextStyle(
-                      color: AppColors.brightTealBlue,
+                      color: AppTokens.blue600,
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
                     ),
@@ -314,7 +314,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
             Text(
               report.title,
               style: const TextStyle(
-                color: AppColors.textPrimary,
+                color: AppTokens.text,
                 fontSize: 22,
                 fontWeight: FontWeight.bold,
               ),
@@ -322,11 +322,11 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
             const SizedBox(height: 8),
             Row(
               children: [
-                const Icon(Icons.access_time, size: 15, color: AppColors.textSecondary),
+                const Icon(Icons.access_time, size: 15, color: AppTokens.textSecondary),
                 const SizedBox(width: 6),
                 Text(
                   dateStr,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13),
+                  style: const TextStyle(color: AppTokens.textSecondary, fontSize: 13),
                 ),
               ],
             ),
@@ -345,7 +345,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: hasNote ? AppColors.brightTealBlue : Colors.black12,
+          color: hasNote ? AppTokens.blue600 : Colors.black12,
           width: hasNote ? 1.5 : 0.8,
         ),
       ),
@@ -353,7 +353,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
         width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          color: hasNote ? AppColors.lightCyan : AppColors.surface,
+          color: hasNote ? AppTokens.bg : AppTokens.surface,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -364,12 +364,12 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: hasNote ? AppColors.frenchBlue.withValues(alpha: 0.15) : Colors.grey.shade100,
+                    color: hasNote ? AppTokens.indigo700.withValues(alpha: 0.15) : Colors.grey.shade100,
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     Icons.shield,
-                    color: hasNote ? AppColors.frenchBlue : Colors.grey,
+                    color: hasNote ? AppTokens.indigo700 : Colors.grey,
                     size: 22,
                   ),
                 ),
@@ -378,7 +378,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                   child: Text(
                     officerNotesTitle,
                     style: const TextStyle(
-                      color: AppColors.textPrimary,
+                      color: AppTokens.text,
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                     ),
@@ -414,10 +414,10 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.frostedBlue),
+                  border: Border.all(color: AppTokens.iconBoxBg),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.brightTealBlue.withValues(alpha: 0.06),
+                      color: AppTokens.blue600.withValues(alpha: 0.06),
                       blurRadius: 6,
                     ),
                   ],
@@ -425,7 +425,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 child: SelectableText(
                   report.officerNote!,
                   style: const TextStyle(
-                    color: AppColors.textPrimary,
+                    color: AppTokens.text,
                     fontSize: 15,
                     height: 1.5,
                   ),
@@ -442,12 +442,12 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline, color: AppColors.textSecondary, size: 20),
+                    const Icon(Icons.info_outline, color: AppTokens.textSecondary, size: 20),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         loc?.translate('noOfficerNotesYet') ?? 'لم يقم الضابط بإضافة ملاحظات بعد.',
-                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
+                        style: const TextStyle(color: AppTokens.textSecondary, fontSize: 14),
                       ),
                     ),
                   ],
@@ -475,21 +475,21 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
             // Category Tag
             Row(
               children: [
-                const Icon(Icons.category_outlined, color: AppColors.brightTealBlue, size: 20),
+                const Icon(Icons.category_outlined, color: AppTokens.blue600, size: 20),
                 const SizedBox(width: 8),
                 Text(
                   '${loc?.translate('category') ?? 'الفئة'}: ',
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
+                  style: const TextStyle(color: AppTokens.textSecondary, fontSize: 14, fontWeight: FontWeight.w600),
                 ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(
-                    color: AppColors.frostedBlue.withValues(alpha: 0.5),
+                    color: AppTokens.iconBoxBg.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     categoryText,
-                    style: const TextStyle(color: AppColors.deepTwilight, fontSize: 13, fontWeight: FontWeight.bold),
+                    style: const TextStyle(color: AppTokens.navy900, fontSize: 13, fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -500,12 +500,12 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.location_on_outlined, color: AppColors.statusRejected, size: 20),
+                  const Icon(Icons.location_on_outlined, color: AppTokens.statusRejectedFg, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       report.location!,
-                      style: const TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                      style: const TextStyle(color: AppTokens.text, fontSize: 14),
                     ),
                   ),
                 ],
@@ -516,12 +516,12 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
 
             Text(
               loc?.translate('description') ?? 'الوصف',
-              style: const TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+              style: const TextStyle(color: AppTokens.text, fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 10),
             SelectableText(
               report.descriptionText,
-              style: const TextStyle(color: AppColors.textPrimary, fontSize: 15, height: 1.5),
+              style: const TextStyle(color: AppTokens.text, fontSize: 15, height: 1.5),
             ),
           ],
         ),
@@ -543,16 +543,16 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
           children: [
             Row(
               children: [
-                const Icon(Icons.photo_library_outlined, color: AppColors.brightTealBlue, size: 22),
+                const Icon(Icons.photo_library_outlined, color: AppTokens.blue600, size: 22),
                 const SizedBox(width: 8),
                 Text(
                   loc?.translate('evidence') ?? 'الأدلة والمرفقات',
-                  style: const TextStyle(color: AppColors.textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
+                  style: const TextStyle(color: AppTokens.text, fontSize: 16, fontWeight: FontWeight.bold),
                 ),
                 const Spacer(),
                 Text(
                   '${safeIndex + 1} ${loc?.translate('of') ?? 'من'} ${report.attachments.length}',
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, fontWeight: FontWeight.bold),
+                  style: const TextStyle(color: AppTokens.textSecondary, fontSize: 13, fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -596,7 +596,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: isSelected ? AppColors.brightTealBlue : Colors.grey.shade300,
+                            color: isSelected ? AppTokens.blue600 : Colors.grey.shade300,
                             width: isSelected ? 3.0 : 1.0,
                           ),
                         ),
@@ -631,7 +631,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                                     shape: BoxShape.circle,
                                   ),
                                   padding: const EdgeInsets.all(4),
-                                  child: const Icon(Icons.play_arrow, color: AppColors.skyAqua, size: 20),
+                                  child: const Icon(Icons.play_arrow, color: AppTokens.iconBoxBg, size: 20),
                                 ),
                             ],
                           ),
@@ -668,7 +668,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
             height: double.infinity,
             headers: const {'Accept': 'image/*'},
             loadingBuilder: (context) => const Center(
-              child: CircularProgressIndicator(color: AppColors.primary),
+              child: CircularProgressIndicator(color: AppTokens.blue600),
             ),
             errorBuilder: (context, error, stackTrace) => Container(
               padding: const EdgeInsets.all(16),
@@ -699,7 +699,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
               ),
-              icon: const Icon(Icons.zoom_in, size: 16, color: AppColors.skyAqua),
+              icon: const Icon(Icons.zoom_in, size: 16, color: AppTokens.iconBoxBg),
               label: const Text('تكبير الصورة', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
               onPressed: () => _openImageLightbox(context, url),
             ),
@@ -710,7 +710,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
   }
 
   Widget _buildStatusChip(String status, AppLocalizations? loc) {
-    final color = AppColors.statusColor(status);
+    final color = statusFg(status);
     final lowerStatus = status.toLowerCase();
     final statusText = loc?.translate('status_$lowerStatus') ?? status;
 
@@ -746,7 +746,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
       elevation: 3,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: isReturnedByLawyer ? Colors.orange : AppColors.statusRejected, width: 1.5),
+        side: BorderSide(color: isReturnedByLawyer ? Colors.orange : AppTokens.statusRejectedFg, width: 1.5),
       ),
       color: isReturnedByLawyer ? Colors.orange.shade50 : Colors.red.shade50,
       child: Padding(
@@ -758,7 +758,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
               children: [
                 Icon(
                   isReturnedByLawyer ? Icons.edit_note : Icons.gavel,
-                  color: isReturnedByLawyer ? Colors.orange.shade800 : AppColors.statusRejected,
+                  color: isReturnedByLawyer ? Colors.orange.shade800 : AppTokens.statusRejectedFg,
                   size: 24,
                 ),
                 const SizedBox(width: 10),
@@ -784,7 +784,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
               width: double.infinity,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: isReturnedByLawyer ? Colors.orange.shade800 : AppColors.statusRejected,
+                  backgroundColor: isReturnedByLawyer ? Colors.orange.shade800 : AppTokens.statusRejectedFg,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -819,7 +819,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: const Row(
               children: [
-                Icon(Icons.edit, color: AppColors.brightTealBlue),
+                Icon(Icons.edit, color: AppTokens.blue600),
                 SizedBox(width: 8),
                 Text('تعديل البلاغ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               ],
@@ -891,7 +891,7 @@ class _CitizenReportDetailsScreenState extends State<CitizenReportDetailsScreen>
               ),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.brightTealBlue,
+                  backgroundColor: AppTokens.blue600,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 onPressed: isSubmitting
@@ -1002,7 +1002,7 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
 
     if (!_controller.value.isInitialized) {
       return const Center(
-        child: CircularProgressIndicator(color: AppColors.primary),
+        child: CircularProgressIndicator(color: AppTokens.blue600),
       );
     }
 
@@ -1016,7 +1016,7 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
             _controller,
             allowScrubbing: true,
             colors: const VideoProgressColors(
-              playedColor: AppColors.turquoiseSurf,
+              playedColor: AppTokens.turquoise500,
               bufferedColor: Colors.white30,
               backgroundColor: Colors.white12,
             ),

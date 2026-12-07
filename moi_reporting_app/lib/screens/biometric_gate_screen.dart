@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/auth_provider.dart';
 import '../l10n/app_localizations.dart';
-import 'app_colors.dart';
+import '../core/theme/app_tokens.dart';
 
 class BiometricGateScreen extends StatefulWidget {
   const BiometricGateScreen({super.key});
@@ -34,7 +34,7 @@ class _BiometricGateScreenState extends State<BiometricGateScreen> {
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
-          gradient: AppColors.headerGradient,
+          gradient: AppTokens.heroGradient,
         ),
         child: SafeArea(
           child: Padding(
@@ -95,18 +95,18 @@ class _BiometricGateScreenState extends State<BiometricGateScreen> {
                 else ...[
                   ElevatedButton.icon(
                     onPressed: _authenticate,
-                    icon: const Icon(Icons.fingerprint, color: AppColors.deepTwilight),
+                    icon: const Icon(Icons.fingerprint, color: AppTokens.navy900),
                     label: Text(
                       loc?.translate('verifyIdentity') ?? 'Verify Identity',
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: AppColors.deepTwilight,
+                        color: AppTokens.navy900,
                       ),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.white,
-                      foregroundColor: AppColors.deepTwilight,
+                      foregroundColor: AppTokens.navy900,
                       padding: const EdgeInsets.symmetric(vertical: 16),
                       elevation: 4,
                       shape: RoundedRectangleBorder(

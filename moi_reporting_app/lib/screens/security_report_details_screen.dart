@@ -1,15 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
-import '../services/security_service.dart';
-import '../services/auth_service.dart';
-import '../l10n/app_localizations.dart';
+
+import '../core/constants/report_options.dart';
 import '../core/theme/app_tokens.dart';
-import '../widgets/smart_network_image/smart_network_image.dart';
-
-import 'package:shared_preferences/shared_preferences.dart';
-
+import '../core/widgets/hti_chip.dart';
+import '../core/widgets/pressable.dart';
+import '../l10n/app_localizations.dart';
+import '../services/auth_service.dart';
+import '../services/security_service.dart';
 import '../widgets/language_switcher_button.dart';
+import '../widgets/smart_network_image/smart_network_image.dart';
 
 class OfficerReportDetailsScreen extends StatefulWidget {
   final String reportId;
@@ -28,16 +29,22 @@ class _OfficerReportDetailsScreenState
 
   bool _isLoading = true;
   bool _isSubmitting = false;
+  bool _isAssigning = false;
   Map<String, dynamic>? _report;
   bool _hasFetched = false;
 
-  // Tracks which attachment is shown in the inline preview panel.
+  // المرفق المعروض في المعاينة
   int _selectedAttachmentIndex = 0;
 
-  @override
-  void initState() {
-    super.initState();
-  }
+  static const List<String> _statusOptions = [
+    'Submitted',
+    'InProgress',
+    'Resolved',
+    'Rejected',
+  ];
+
+  bool get _isArabic => Localizations.localeOf(context).languageCode == 'ar';
+  String _t(String ar, String en) => _isArabic ? ar : en;
 
   @override
   void didChangeDependencies() {
@@ -73,7 +80,13 @@ class _OfficerReportDetailsScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${loc?.translate('failedToLoadReport') ?? 'Failed to load report'}: $e')));
+          SnackBar(
+            content: Text(
+              '${loc?.translate('failedToLoadReport') ?? _t('تعذر تحميل البلاغ', 'Failed to load report')}: $e',
+            ),
+            backgroundColor: AppTokens.danger,
+          ),
+        );
         setState(() => _isLoading = false);
       }
     }
@@ -83,22 +96,22 @@ class _OfficerReportDetailsScreenState
     final loc = AppLocalizations.of(context);
     setState(() => _isSubmitting = true);
     try {
-      final noteText = _noteController.text;
       await _officerService.updateReportStatus(
-          widget.reportId, _selectedStatus, noteText);
+          widget.reportId, _selectedStatus, _noteController.text);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(loc?.translate('statusUpdatedSuccess') ??
-              'Status updated successfully!'),
-          backgroundColor: Colors.green,
+              _t('تم تحديث الحالة', 'Status updated successfully!')),
+          backgroundColor: AppTokens.success,
         ));
-        _fetchReportDetails();
+        await _fetchReportDetails();
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${loc?.translate('updateFailed') ?? 'Update failed'}: $e'),
-          backgroundColor: Colors.red,
+          content: Text(
+              '${loc?.translate('updateFailed') ?? _t('تعذر التحديث', 'Update failed')}: $e'),
+          backgroundColor: AppTokens.danger,
         ));
       }
     } finally {
@@ -117,253 +130,665 @@ class _OfficerReportDetailsScreenState
     return '$baseUrl$path';
   }
 
+  String _statusLabel(String status) {
+    if (_isArabic) return ReportOptions.statusAr[status] ?? status;
+    switch (status) {
+      case 'Submitted':
+        return 'New';
+      case 'UnderReview':
+        return 'Under review';
+      case 'Assigned':
+        return 'Assigned';
+      case 'InProgress':
+        return 'In progress';
+      case 'Resolved':
+        return 'Resolved';
+      case 'Rejected':
+        return 'Rejected';
+      case 'ReturnedToReporter':
+        return 'Needs edit';
+      default:
+        return status;
+    }
+  }
+
+  String _categoryLabel() {
+    final categoryId = _report?['categoryId']?.toString();
+    if (categoryId != null && categoryId.isNotEmpty) {
+      if (_isArabic) {
+        return ReportOptions.categoryAr[categoryId] ?? categoryId;
+      }
+      return AppLocalizations.of(context)?.translate('cat_$categoryId') ??
+          categoryId;
+    }
+    return _report?['categoryName']?.toString() ?? '';
+  }
+
   @override
   Widget build(BuildContext context) {
     final loc = AppLocalizations.of(context);
+    final status = (_report?['status'] ?? 'Submitted').toString();
 
     return Scaffold(
       backgroundColor: AppTokens.bg,
-      appBar: AppBar(
-        title: Text('${loc?.translate('reportDetailsTitle') ?? 'Report'} #${widget.reportId}',
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w600)),
-        flexibleSpace: Container(
-          decoration: const BoxDecoration(gradient: AppTokens.heroGradient),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildHeader(loc),
+            Expanded(
+              child: _isLoading
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                          color: AppTokens.blue600),
+                    )
+                  : _report == null
+                      ? Center(
+                          child: Text(
+                            loc?.translate('reportNotFound') ??
+                                _t('البلاغ مش موجود', 'Report not found.'),
+                            style: const TextStyle(
+                                color: AppTokens.textSecondary),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppTokens.s20,
+                            AppTokens.s4,
+                            AppTokens.s20,
+                            AppTokens.s24,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildSummaryCard(status),
+                              const SizedBox(height: AppTokens.s12),
+                              _buildLocationCard(loc),
+                              const SizedBox(height: AppTokens.s20),
+                              _buildSectionTitle(
+                                  loc?.translate('description') ??
+                                      _t('الوصف', 'Description')),
+                              const SizedBox(height: AppTokens.s8),
+                              _buildDescriptionCard(),
+                              const SizedBox(height: AppTokens.s20),
+                              _buildSectionTitle(
+                                  loc?.translate('evidence') ??
+                                      _t('المرفقات', 'Evidence')),
+                              const SizedBox(height: AppTokens.s8),
+                              _buildEvidenceSection(loc),
+                              const SizedBox(height: AppTokens.s20),
+                              _buildSectionTitle(
+                                  loc?.translate('updateStatus') ??
+                                      _t('تغيير الحالة', 'Update status')),
+                              const SizedBox(height: AppTokens.s12),
+                              _buildStatusChips(),
+                              const SizedBox(height: AppTokens.s16),
+                              _buildNoteField(loc),
+                              const SizedBox(height: AppTokens.s20),
+                              _buildActions(loc),
+                            ],
+                          ),
+                        ),
+            ),
+          ],
         ),
-        actions: const [
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 8.0),
-            child: LanguageSwitcherButton(),
+      ),
+    );
+  }
+
+  Widget _buildHeader(AppLocalizations? loc) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.s20,
+        AppTokens.s12,
+        AppTokens.s12,
+        AppTokens.s8,
+      ),
+      child: Row(
+        children: [
+          Pressable(
+            onTap: () => Navigator.of(context).maybePop(),
+            child: Container(
+              width: AppTokens.iconBox,
+              height: AppTokens.iconBox,
+              decoration: BoxDecoration(
+                color: AppTokens.surface,
+                borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
+                border: Border.all(color: AppTokens.line),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.arrow_back_rounded,
+                  size: 20, color: AppTokens.text),
+            ),
+          ),
+          const SizedBox(width: AppTokens.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${loc?.translate('reportDetailsTitle') ?? _t('بلاغ', 'Report')} #${widget.reportId}',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTokens.text,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _t('تفاصيل البلاغ وتغيير الحالة',
+                      'Report details and status'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const LanguageSwitcherButton(
+            backgroundColor: AppTokens.surface,
+            textColor: AppTokens.text,
+            iconColor: AppTokens.blue600,
           ),
         ],
-        iconTheme: const IconThemeData(color: Colors.white),
       ),
-      body: _isLoading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppTokens.blue600))
-          : _report == null
-              ? Center(
-                  child: Text(loc?.translate('reportNotFound') ?? 'Report not found.',
-                      style: const TextStyle(color: AppTokens.textSecondary)))
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Location Header
-                      Container(
-                        padding: const EdgeInsets.all(16),
+    );
+  }
+
+  Widget _buildSectionTitle(String text) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: AppTokens.text,
+      ),
+    );
+  }
+
+  Widget _buildSummaryCard(String status) {
+    final color = statusFg(status);
+    final category = _categoryLabel();
+    return Container(
+      padding: const EdgeInsets.all(AppTokens.s16),
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  (_report!['title'] ?? '').toString(),
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppTokens.text,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppTokens.s8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.s8,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+                ),
+                child: Text(
+                  _statusLabel(status),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (category.isNotEmpty) ...[
+            const SizedBox(height: AppTokens.s8),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.s8,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: AppTokens.iconBoxBg,
+                borderRadius: BorderRadius.circular(AppTokens.radiusChip),
+              ),
+              child: Text(
+                category,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTokens.blue600,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationCard(AppLocalizations? loc) {
+    return Container(
+      padding: const EdgeInsets.all(AppTokens.s12),
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: AppTokens.iconBox,
+            height: AppTokens.iconBox,
+            decoration: BoxDecoration(
+              color: AppTokens.iconBoxBg,
+              borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.place_outlined,
+                size: 20, color: AppTokens.blue600),
+          ),
+          const SizedBox(width: AppTokens.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loc?.translate('location') ?? _t('الموقع', 'Location'),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  (_report!['location'] ??
+                          loc?.translate('locationUnknown') ??
+                          _t('موقع غير معروف', 'Location unknown'))
+                      .toString(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.text,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppTokens.s8),
+          Pressable(
+            onTap: _openMap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.s12,
+                vertical: AppTokens.s8,
+              ),
+              decoration: BoxDecoration(
+                color: AppTokens.bg,
+                borderRadius: BorderRadius.circular(AppTokens.radiusField),
+                border: Border.all(color: AppTokens.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.map_outlined,
+                      size: 15, color: AppTokens.blue600),
+                  const SizedBox(width: 4),
+                  Text(
+                    _t('افتح الخريطة', 'Open map'),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppTokens.blue600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openMap() async {
+    final location = (_report?['location'] ?? '').toString();
+    final Uri url =
+        Uri.parse('https://www.google.com/maps/search/?api=1&query=$location');
+    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)
+                    ?.translate('couldNotOpenMaps') ??
+                _t('تعذر فتح الخرائط', 'Could not open maps')),
+            backgroundColor: AppTokens.danger,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildDescriptionCard() {
+    return Container(
+      padding: const EdgeInsets.all(AppTokens.s16),
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+        border: Border.all(color: AppTokens.line),
+      ),
+      child: Text(
+        (_report!['descriptionText'] ?? '').toString(),
+        style: const TextStyle(
+          fontSize: 13.5,
+          color: AppTokens.text,
+          height: 1.9,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusChips() {
+    return Wrap(
+      spacing: AppTokens.s8,
+      runSpacing: AppTokens.s8,
+      children: [
+        for (final s in _statusOptions)
+          HtiChip(
+            label: _statusLabel(s),
+            selected: _selectedStatus == s,
+            onTap: () => setState(() => _selectedStatus = s),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildNoteField(AppLocalizations? loc) {
+    return TextField(
+      controller: _noteController,
+      maxLines: 4,
+      style: const TextStyle(fontSize: 13.5, height: 1.7),
+      decoration: InputDecoration(
+        hintText: loc?.translate('officerNotesHint') ??
+            _t('ملاحظة داخلية (مش بتظهر للطالب)…',
+                'Internal note (not shown to the student)…'),
+        hintStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+          color: AppTokens.textSecondary,
+        ),
+        filled: true,
+        fillColor: AppTokens.surface,
+        isDense: true,
+        contentPadding: const EdgeInsets.all(AppTokens.s16),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusField),
+          borderSide: const BorderSide(color: AppTokens.line, width: 1.2),
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusField),
+          borderSide: const BorderSide(color: AppTokens.line, width: 1.2),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppTokens.radiusField),
+          borderSide: const BorderSide(color: AppTokens.blue600, width: 1.8),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActions(AppLocalizations? loc) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Pressable(
+          onTap: _isSubmitting ? null : _submitUpdate,
+          haptic: true,
+          child: Container(
+            height: AppTokens.buttonHeight,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              gradient: AppTokens.primaryGradient,
+              borderRadius: BorderRadius.circular(AppTokens.radiusButton),
+              boxShadow: AppTokens.primaryBtnShadow,
+            ),
+            child: _isSubmitting
+                ? const SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(
+                        color: Colors.white, strokeWidth: 2.5),
+                  )
+                : Text(
+                    loc?.translate('submitUpdate') ??
+                        _t('حفظ التحديث', 'Save update'),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: AppTokens.s12),
+        Pressable(
+          onTap: _isAssigning ? null : _openAssignSheet,
+          child: Container(
+            height: AppTokens.buttonHeight,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppTokens.surface,
+              borderRadius: BorderRadius.circular(AppTokens.radiusButton),
+              border: Border.all(color: AppTokens.turquoise500, width: 1.5),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.person_add_alt_1_outlined,
+                    size: 18, color: AppTokens.turquoise500),
+                const SizedBox(width: AppTokens.s8),
+                Text(
+                  _t('تعيين فرد أمن', 'Assign an officer'),
+                  style: const TextStyle(
+                    color: AppTokens.turquoise500,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openAssignSheet() async {
+    setState(() => _isAssigning = true);
+    List<dynamic> members = [];
+    try {
+      members = await _officerService.getTeamMembers();
+    } catch (_) {
+      members = [];
+    }
+    if (!mounted) return;
+    setState(() => _isAssigning = false);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        padding: const EdgeInsets.all(AppTokens.s20),
+        decoration: const BoxDecoration(
+          color: AppTokens.surface,
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppTokens.radiusSheet),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: AppTokens.s16),
+                decoration: BoxDecoration(
+                  color: AppTokens.line,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            Text(
+              _t('تعيين فرد أمن', 'Assign an officer'),
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppTokens.text,
+              ),
+            ),
+            const SizedBox(height: AppTokens.s12),
+            if (members.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppTokens.s20),
+                child: Text(
+                  _t('مفيش أعضاء فريق متاحين دلوقتي',
+                      'No team members available right now'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: members.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: AppTokens.s8),
+                  itemBuilder: (context, index) {
+                    final m = members[index] as Map<String, dynamic>;
+                    final name = (m['fullName'] ??
+                            m['name'] ??
+                            m['userName'] ??
+                            m['universityId'] ??
+                            m['userId'] ??
+                            '')
+                        .toString();
+                    final memberId =
+                        (m['userId'] ?? m['id'] ?? m['memberId'] ?? '')
+                            .toString();
+                    final team = (m['team'] ?? '').toString();
+                    return Pressable(
+                      onTap: () async {
+                        Navigator.pop(sheetContext);
+                        await _assign(memberId);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(AppTokens.s12),
                         decoration: BoxDecoration(
                           color: AppTokens.bg,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: AppTokens.iconBoxBg),
+                          borderRadius:
+                              BorderRadius.circular(AppTokens.radiusField),
+                          border: Border.all(color: AppTokens.line),
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.location_on,
-                                color: AppTokens.blue600, size: 30),
-                            const SizedBox(width: 12),
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppTokens.iconBoxBg,
+                                borderRadius: BorderRadius.circular(
+                                    AppTokens.radiusIcon),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(Icons.person_outline_rounded,
+                                  size: 18, color: AppTokens.blue600),
+                            ),
+                            const SizedBox(width: AppTokens.s12),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(loc?.translate('location') ?? 'Location',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTokens.indigo700)),
                                   Text(
-                                      _report!['location'] ??
-                                          (loc?.translate('locationUnknown') ?? 'Location unknown'),
+                                    name.isEmpty ? memberId : name,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTokens.text,
+                                    ),
+                                  ),
+                                  if (team.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      ReportOptions.teamAr[team] ?? team,
                                       style: const TextStyle(
-                                          color: AppTokens.text)),
+                                        fontSize: 11,
+                                        color: AppTokens.textSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.map,
-                                  color: AppTokens.blue600),
-                              onPressed: () async {
-                                final location = _report!['location'] ?? '';
-                                final Uri url = Uri.parse(
-                                    "https://www.google.com/maps/search/?api=1&query=$location");
-                                if (!await launchUrl(url,
-                                    mode: LaunchMode.externalApplication)) {
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                            content: Text(loc?.translate('couldNotOpenMaps') ??
-                                                'Could not open maps')));
-                                  }
-                                }
-                              },
-                            ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 24),
-
-                      // Description
-                      Text(loc?.translate('description') ?? 'Description',
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppTokens.text)),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppTokens.surface,
-                          borderRadius: BorderRadius.circular(16),
-                          boxShadow: [
-                            BoxShadow(
-                                color: AppTokens.blue600
-                                    .withValues(alpha: 0.08),
-                                blurRadius: 10)
-                          ],
-                        ),
-                        child: Text(
-                            _report!['descriptionText'] ?? '',
-                            style: const TextStyle(
-                                fontSize: 16, color: AppTokens.text)),
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Evidence
-                      Text(loc?.translate('evidence') ?? 'Evidence',
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppTokens.text)),
-                      const SizedBox(height: 8),
-                      _buildEvidenceSection(loc),
-
-                      const SizedBox(height: 32),
-
-                      // Status Update Section
-                      Text(loc?.translate('updateStatus') ?? 'Update Status',
-                          style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: AppTokens.text)),
-                      const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: [
-                          'Submitted',
-                          'InProgress',
-                          'Resolved',
-                          'Rejected'
-                        ].contains(_selectedStatus)
-                            ? _selectedStatus
-                            : 'Submitted',
-                        decoration: InputDecoration(
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.iconBoxBg)),
-                          enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.iconBoxBg)),
-                          focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.blue600, width: 2)),
-                          filled: true,
-                          fillColor: AppTokens.surface,
-                        ),
-                        items: [
-                          'Submitted',
-                          'InProgress',
-                          'Resolved',
-                          'Rejected'
-                        ]
-                            .map((s) => DropdownMenuItem(
-                                  value: s,
-                                  child: Row(
-                                    children: [
-                                      Container(
-                                        width: 10,
-                                        height: 10,
-                                        margin: const EdgeInsets.only(right: 8),
-                                        decoration: BoxDecoration(
-                                            color: statusFg(s),
-                                            shape: BoxShape.circle),
-                                      ),
-                                      Text(loc?.translate('status_${s.toLowerCase()}') ?? s),
-                                    ],
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() => _selectedStatus = val);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _noteController,
-                        maxLines: 4,
-                        style: const TextStyle(color: AppTokens.text),
-                        decoration: InputDecoration(
-                          hintText: loc?.translate('officerNotesHint') ??
-                              'Write officer notes here...',
-                          border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.iconBoxBg)),
-                          enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.iconBoxBg)),
-                          focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                              borderSide: const BorderSide(
-                                  color: AppTokens.blue600, width: 2)),
-                          filled: true,
-                          fillColor: AppTokens.surface,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: AppTokens.heroGradient,
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color:
-                                  AppTokens.navy900.withValues(alpha: 0.3),
-                              blurRadius: 10,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: ElevatedButton(
-                          onPressed: _isSubmitting ? null : _submitUpdate,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.transparent,
-                            shadowColor: Colors.transparent,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                          ),
-                          child: _isSubmitting
-                              ? const SizedBox(
-                                  height: 22,
-                                  width: 22,
-                                  child: CircularProgressIndicator(
-                                      color: Colors.white, strokeWidth: 2.5))
-                              : Text(loc?.translate('submitUpdate') ?? 'Submit Update',
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold)),
-                        ),
-                      )
-                    ],
-                  ),
+                    );
+                  },
                 ),
+              ),
+          ],
+        ),
+      ),
     );
+  }
+
+  Future<void> _assign(String memberId) async {
+    if (memberId.isEmpty) return;
+    try {
+      await _officerService.assignReport(widget.reportId, memberId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(_t('تم تعيين البلاغ', 'Report assigned')),
+            backgroundColor: AppTokens.success,
+          ),
+        );
+        await _fetchReportDetails();
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${_t('تعذر التعيين', 'Assignment failed')}: $e'),
+            backgroundColor: AppTokens.danger,
+          ),
+        );
+      }
+    }
   }
 
   Widget _buildEvidenceSection(AppLocalizations? loc) {
@@ -371,16 +796,28 @@ class _OfficerReportDetailsScreenState
 
     if (attachments.isEmpty) {
       return Container(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppTokens.s16),
         decoration: BoxDecoration(
           color: AppTokens.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppTokens.iconBoxBg),
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          border: Border.all(color: AppTokens.line),
         ),
-        child: Text(
-          loc?.translate('noEvidence') ?? 'No evidence attached to this report.',
-          style: const TextStyle(
-              color: AppTokens.textSecondary, fontStyle: FontStyle.italic),
+        child: Row(
+          children: [
+            const Icon(Icons.attachment_outlined,
+                size: 18, color: AppTokens.textSecondary),
+            const SizedBox(width: AppTokens.s8),
+            Expanded(
+              child: Text(
+                loc?.translate('noEvidence') ??
+                    _t('مفيش مرفقات على البلاغ', 'No evidence attached.'),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppTokens.textSecondary,
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -392,42 +829,47 @@ class _OfficerReportDetailsScreenState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ClipRRect(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
           child: Container(
             color: AppTokens.navy900,
             constraints: const BoxConstraints(minHeight: 220, maxHeight: 340),
             child: _buildPreview(selected),
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppTokens.s12),
         if (attachments.length > 1)
           SizedBox(
-            height: 64,
+            height: 56,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: attachments.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              separatorBuilder: (_, __) => const SizedBox(width: AppTokens.s8),
               itemBuilder: (context, index) {
                 final att = attachments[index] as Map<String, dynamic>;
                 final bool isSelected = index == safeIndex;
                 final bool isVideo = att['fileType'] == 'video';
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedAttachmentIndex = index),
+                return Pressable(
+                  onTap: () =>
+                      setState(() => _selectedAttachmentIndex = index),
                   child: Container(
-                    width: 64,
+                    width: 56,
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius:
+                          BorderRadius.circular(AppTokens.radiusIcon),
                       border: Border.all(
                         color: isSelected
                             ? AppTokens.blue600
-                            : AppTokens.iconBoxBg,
-                        width: isSelected ? 2.5 : 1.5,
+                            : AppTokens.line,
+                        width: isSelected ? 2 : 1.2,
                       ),
-                      color: AppTokens.bg,
+                      color: AppTokens.surface,
                     ),
                     child: Center(
                       child: Icon(
-                        isVideo ? Icons.videocam : Icons.image,
+                        isVideo
+                            ? Icons.videocam_outlined
+                            : Icons.image_outlined,
+                        size: 20,
                         color: isSelected
                             ? AppTokens.blue600
                             : AppTokens.textSecondary,
@@ -438,10 +880,13 @@ class _OfficerReportDetailsScreenState
               },
             ),
           ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppTokens.s8),
         Text(
-          '${loc?.translate('attachment') ?? 'Attachment'} ${safeIndex + 1} ${loc?.translate('of') ?? 'of'} ${attachments.length} · ${selected['fileType'] ?? 'file'}',
-          style: const TextStyle(color: AppTokens.textSecondary, fontSize: 12),
+          '${loc?.translate('attachment') ?? _t('مرفق', 'Attachment')} ${safeIndex + 1} ${loc?.translate('of') ?? _t('من', 'of')} ${attachments.length} · ${selected['fileType'] ?? 'file'}',
+          style: const TextStyle(
+            fontSize: 11,
+            color: AppTokens.textSecondary,
+          ),
         ),
       ],
     );
@@ -456,7 +901,8 @@ class _OfficerReportDetailsScreenState
     if (blobUri != null && blobUri.trim().isNotEmpty) {
       return blobUri;
     }
-    final filePath = attachment['filePath'] as String? ?? attachment['url'] as String?;
+    final filePath =
+        attachment['filePath'] as String? ?? attachment['url'] as String?;
     if (filePath != null && filePath.trim().isNotEmpty) {
       return filePath;
     }
@@ -468,9 +914,11 @@ class _OfficerReportDetailsScreenState
     final primaryRawUrl = _getAttachmentUrl(attachment);
 
     if (primaryRawUrl == null) {
-      return const Center(
-        child: Text('Attachment URL unavailable.',
-            style: TextStyle(color: Colors.white70)),
+      return Center(
+        child: Text(
+          _t('رابط المرفق غير متاح', 'Attachment URL unavailable.'),
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
       );
     }
 
@@ -481,8 +929,8 @@ class _OfficerReportDetailsScreenState
     }
 
     final fallbackRawUrl = attachment['blobStorageUri'] as String?;
-    final fallbackUrl = (fallbackRawUrl != null && fallbackRawUrl.isNotEmpty) 
-        ? _resolveUrl(fallbackRawUrl) 
+    final fallbackUrl = (fallbackRawUrl != null && fallbackRawUrl.isNotEmpty)
+        ? _resolveUrl(fallbackRawUrl)
         : null;
 
     return SmartNetworkImage(
@@ -491,11 +939,12 @@ class _OfficerReportDetailsScreenState
       width: double.infinity,
       headers: const {'Accept': 'image/*'},
       loadingBuilder: (context) => const Center(
-        child: CircularProgressIndicator(color: AppTokens.iconBoxBg),
+        child: CircularProgressIndicator(color: AppTokens.turquoise500),
       ),
       errorBuilder: (context, error, stackTrace) {
-        debugPrint('Failed to load image from primaryUrl: $primaryUrl. Error: $error');
-        
+        debugPrint(
+            'Failed to load image from primaryUrl: $primaryUrl. Error: $error');
+
         if (fallbackUrl != null && fallbackUrl != primaryUrl) {
           return SmartNetworkImage(
             url: fallbackUrl,
@@ -503,9 +952,10 @@ class _OfficerReportDetailsScreenState
             width: double.infinity,
             headers: const {'Accept': 'image/*'},
             loadingBuilder: (ctx) => const Center(
-              child: CircularProgressIndicator(color: AppTokens.iconBoxBg),
+              child: CircularProgressIndicator(color: AppTokens.turquoise500),
             ),
-            errorBuilder: (ctx, err, stack) => _buildImageErrorWidget(error.toString()),
+            errorBuilder: (ctx, err, stack) =>
+                _buildImageErrorWidget(error.toString()),
           );
         }
 
@@ -516,15 +966,20 @@ class _OfficerReportDetailsScreenState
 
   Widget _buildImageErrorWidget(String errorDetails) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppTokens.s16),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.broken_image_outlined, color: Colors.white70, size: 44),
-          const SizedBox(height: 8),
-          const Text(
-            'Failed to load image.',
-            style: TextStyle(color: Colors.white70, fontWeight: FontWeight.bold, fontSize: 13),
+          const Icon(Icons.broken_image_outlined,
+              color: Colors.white70, size: 40),
+          const SizedBox(height: AppTokens.s8),
+          Text(
+            _t('تعذر تحميل الصورة', 'Failed to load image.'),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 4),
@@ -579,14 +1034,17 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
   Widget build(BuildContext context) {
     if (_hasError) {
       return const Center(
-        child: Text('Failed to load video.',
-            style: TextStyle(color: Colors.white70)),
+        child: Text(
+          'Failed to load video.',
+          style: TextStyle(color: Colors.white70, fontSize: 12),
+        ),
       );
     }
 
     if (!_controller.value.isInitialized) {
       return const Center(
-          child: CircularProgressIndicator(color: AppTokens.iconBoxBg));
+        child: CircularProgressIndicator(color: AppTokens.turquoise500),
+      );
     }
 
     return AspectRatio(
@@ -606,11 +1064,12 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
           ),
           IconButton(
             icon: Icon(
-                _controller.value.isPlaying
-                    ? Icons.pause_circle_filled
-                    : Icons.play_circle_fill,
-                color: Colors.white,
-                size: 44),
+              _controller.value.isPlaying
+                  ? Icons.pause_circle_filled
+                  : Icons.play_circle_fill,
+              color: Colors.white,
+              size: 44,
+            ),
             onPressed: () => setState(() => _controller.value.isPlaying
                 ? _controller.pause()
                 : _controller.play()),

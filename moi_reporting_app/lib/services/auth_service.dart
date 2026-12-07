@@ -28,7 +28,7 @@ class AuthService {
     headers: {'Accept': 'application/json'},
   ));
 
-  /// تسجيل طالب: multipart + صورة كارنيه إجبارية
+  /// ØªØ³Ø¬ÙŠÙ„ Ø·Ø§Ù„Ø¨: multipart + ØµÙˆØ±Ø© ÙƒØ§Ø±Ù†ÙŠÙ‡ Ø¥Ø¬Ø¨Ø§Ø±ÙŠØ©
   Future<Map<String, dynamic>> register({
     required String universityId,
     required String password,
@@ -121,8 +121,8 @@ class AuthService {
   String _detailMessage(DioException e) {
     final detail = e.response?.data is Map ? e.response!.data['detail'] : null;
     if (detail is String) return detail;
-    if (detail is Map) return (detail['message'] ?? 'خطأ غير معروف').toString();
-    return 'تعذر الاتصال بالسيرفر';
+    if (detail is Map) return (detail['message'] ?? 'Ø®Ø·Ø£ ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙ').toString();
+    return 'ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø³ÙŠØ±ÙØ±';
   }
 
   Future<void> logout() async {

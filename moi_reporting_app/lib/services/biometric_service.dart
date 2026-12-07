@@ -8,7 +8,7 @@ class BiometricService {
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  static const String _keyNationalId = 'biometric_national_id';
+  static const String _keyUniversityId = 'biometric_university_id';
   static const String _keyPassword = 'biometric_password';
   static const String _keyRole = 'biometric_role';
 
@@ -48,26 +48,26 @@ class BiometricService {
 
   /// Securely save credentials for biometric auto-login
   Future<void> saveCredentials({
-    required String nationalId,
+    required String universityId,
     required String password,
     required String role,
   }) async {
-    await _secureStorage.write(key: _keyNationalId, value: nationalId);
+    await _secureStorage.write(key: _keyUniversityId, value: universityId);
     await _secureStorage.write(key: _keyPassword, value: password);
     await _secureStorage.write(key: _keyRole, value: role);
   }
 
   /// Read stored credentials
   Future<Map<String, String>?> getCredentials() async {
-    final nationalId = await _secureStorage.read(key: _keyNationalId);
+    final universityId = await _secureStorage.read(key: _keyUniversityId);
     final password = await _secureStorage.read(key: _keyPassword);
     final role = await _secureStorage.read(key: _keyRole);
 
-    if (nationalId != null && password != null) {
+    if (universityId != null && password != null) {
       return {
-        'nationalId': nationalId,
+        'universityId': universityId,
         'password': password,
-        'role': role ?? 'citizen',
+        'role': role ?? 'student',
       };
     }
     return null;
@@ -75,14 +75,14 @@ class BiometricService {
 
   /// Check if credentials exist in secure storage
   Future<bool> hasStoredCredentials() async {
-    final nationalId = await _secureStorage.read(key: _keyNationalId);
+    final universityId = await _secureStorage.read(key: _keyUniversityId);
     final password = await _secureStorage.read(key: _keyPassword);
-    return nationalId != null && password != null;
+    return universityId != null && password != null;
   }
 
   /// Clear credentials on explicit logout
   Future<void> clearCredentials() async {
-    await _secureStorage.delete(key: _keyNationalId);
+    await _secureStorage.delete(key: _keyUniversityId);
     await _secureStorage.delete(key: _keyPassword);
     await _secureStorage.delete(key: _keyRole);
   }

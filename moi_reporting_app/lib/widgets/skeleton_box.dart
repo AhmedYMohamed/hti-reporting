@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../theme/app_tokens.dart';
+import '../core/theme/app_tokens.dart';
 
 class SkeletonBox extends StatefulWidget {
   final double width;
@@ -10,7 +10,7 @@ class SkeletonBox extends StatefulWidget {
     super.key,
     this.width = double.infinity,
     required this.height,
-    this.radius = AppTokens.radiusSm,
+    this.radius = AppTokens.radiusField,
   });
 
   @override
@@ -46,8 +46,8 @@ class _SkeletonBoxState extends State<SkeletonBox> with SingleTickerProviderStat
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.radius),
             color: Color.lerp(
-              AppTokens.skeletonBase,
-              AppTokens.skeletonHighlight,
+              AppTokens.line,
+              AppTokens.surface,
               _controller.value,
             ),
           ),

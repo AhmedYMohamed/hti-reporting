@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+
+import '../core/theme/app_tokens.dart';
+import '../core/widgets/hti_chip.dart';
+import '../core/widgets/pressable.dart';
+import '../l10n/app_localizations.dart';
 import '../providers/auth_provider.dart';
 import '../services/assistant_service.dart';
-import '../l10n/app_localizations.dart';
 
 class ChatMessage {
   final String text;
@@ -31,12 +35,22 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
   final ChatbotService _chatbotService = ChatbotService();
   bool _isLoading = false;
 
-  final List<String> _suggestedQuestions = [
-    "ما هي عقوبة السطو المسلح في القانون؟",
-    "ما الإجراء المتبع في حوادث السير التي ينتج عنها إصابات؟",
-    "عايز اقدم بلاغ في شخص قتل واحد انا شوفته اعمل ايه؟",
-    "ما عقوبة السرقة بالإكراه؟",
-  ];
+  bool get _isArabic => Localizations.localeOf(context).languageCode == 'ar';
+  String _t(String ar, String en) => _isArabic ? ar : en;
+
+  List<String> get _suggestedQuestions => _isArabic
+      ? const [
+          'إزاي أقدم تظلم؟',
+          'نسبة الغياب المسموحة كام؟',
+          'قواعد الزي والانضباط',
+          'مواعيد التسجيل',
+        ]
+      : const [
+          'How do I file an appeal?',
+          'What is the allowed absence percentage?',
+          'Dress code and conduct rules',
+          'Registration dates',
+        ];
 
   @override
   void dispose() {
@@ -86,18 +100,17 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
         _scrollToBottom();
       }
     } catch (e) {
-      if (mounted) {
-        final loc = AppLocalizations.of(context);
-        final errText = e.toString().replaceAll('Exception: ', '');
-        setState(() {
-          _messages.add(ChatMessage(
-            text: "❌ ${loc?.translate('error') ?? 'خطأ'}: $errText",
-            isUser: false,
-          ));
-          _isLoading = false;
-        });
-        _scrollToBottom();
-      }
+      if (!mounted) return;
+      final loc = AppLocalizations.of(context);
+      final errText = e.toString().replaceAll('Exception: ', '');
+      setState(() {
+        _messages.add(ChatMessage(
+          text: '${loc?.translate('error') ?? _t('خطأ', 'Error')}: $errText',
+          isUser: false,
+        ));
+        _isLoading = false;
+      });
+      _scrollToBottom();
     }
   }
 
@@ -109,238 +122,272 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final loc = AppLocalizations.of(context);
-
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            const Icon(Icons.gavel_rounded, color: Colors.white),
-            const SizedBox(width: 10),
-            Text(
-              loc?.translate('legalAdvisor') ?? 'المستشار القانوني الذكي',
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFF1E3A8A),
-        actions: [
-          if (_messages.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.delete_outline, color: Colors.white),
-              tooltip: loc?.translate('clearChat') ?? 'مسح المحادثة',
-              onPressed: _clearChat,
-            ),
-        ],
-      ),
-      body: Container(
-        color: const Color(0xFFF8FAFC),
+      backgroundColor: AppTokens.bg,
+      body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
-            // Header Info Banner
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1E3A8A).withValues(alpha: 0.06),
-                border: Border(bottom: BorderSide(color: Colors.grey.shade300)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E3A8A).withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.auto_awesome,
-                        color: Color(0xFF1E3A8A), size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      loc?.translate('chatbotSub') ??
-                          'مساعد قانوني مدعوم بالذكاء الاصطناعي للإجابة عن الاستفسارات وتوضيح العقوبات والإجراءات.',
-                      style:
-                          TextStyle(fontSize: 12, color: Colors.grey.shade800),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Messages area
+            _buildHeader(),
             Expanded(
               child: _messages.isEmpty
-                  ? _buildEmptyState(context, loc)
+                  ? _buildEmptyState()
                   : ListView.builder(
                       controller: _scrollController,
-                      padding: const EdgeInsets.all(16),
-                      itemCount: _messages.length,
+                      padding: const EdgeInsets.fromLTRB(
+                        AppTokens.s20,
+                        AppTokens.s8,
+                        AppTokens.s20,
+                        AppTokens.s16,
+                      ),
+                      itemCount: _messages.length + (_isLoading ? 1 : 0),
                       itemBuilder: (context, index) {
-                        final msg = _messages[index];
-                        return _buildMessageBubble(msg);
+                        if (index == _messages.length) {
+                          return _buildTypingBubble();
+                        }
+                        return _buildMessageBubble(_messages[index]);
                       },
                     ),
             ),
-
-            // Loading Indicator
-            if (_isLoading)
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Row(
-                  children: [
-                    const CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(0xFF1E3A8A),
-                      child:
-                          Icon(Icons.smart_toy, size: 18, color: Colors.white),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.05),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                                strokeWidth: 2, color: Color(0xFF1E3A8A)),
-                          ),
-                          SizedBox(width: 10),
-                          Text("جاري البحث في الكتب والقوانين...",
-                              style:
-                                  TextStyle(fontSize: 13, color: Colors.grey)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Input composer
-            _buildInputComposer(loc),
+            _buildInputComposer(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, AppLocalizations? loc) {
+  Widget _buildHeader() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.s20,
+        AppTokens.s12,
+        AppTokens.s12,
+        AppTokens.s8,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: AppTokens.iconBox,
+            height: AppTokens.iconBox,
+            decoration: BoxDecoration(
+              color: AppTokens.iconBoxBg,
+              borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.menu_book_rounded,
+                size: 20, color: AppTokens.blue600),
+          ),
+          const SizedBox(width: AppTokens.s12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _t('مساعد اللائحة', 'Handbook assistant'),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppTokens.text,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _t('بيجاوب من لائحة المعهد وقواعده',
+                      'Answers from the institute bylaws'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_messages.isNotEmpty)
+            Pressable(
+              onTap: _clearChat,
+              child: Container(
+                width: AppTokens.iconBox,
+                height: AppTokens.iconBox,
+                decoration: BoxDecoration(
+                  color: AppTokens.surface,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
+                  border: Border.all(color: AppTokens.line),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.delete_outline_rounded,
+                    size: 20, color: AppTokens.textSecondary),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.s20,
+        AppTokens.s16,
+        AppTokens.s20,
+        AppTokens.s20,
+      ),
       child: Column(
         children: [
-          const SizedBox(height: 20),
           Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF1E3A8A).withValues(alpha: 0.08),
+            width: 84,
+            height: 84,
+            decoration: const BoxDecoration(
               shape: BoxShape.circle,
+              gradient: AppTokens.heroGradient,
             ),
-            child: const Icon(Icons.smart_toy_rounded,
-                size: 64, color: Color(0xFF1E3A8A)),
+            alignment: Alignment.center,
+            child: const Icon(Icons.auto_awesome_rounded,
+                size: 34, color: Colors.white),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppTokens.s16),
           Text(
-            loc?.translate('legalAdvisor') ?? 'المستشار القانوني الذكي',
-            style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF1E3A8A)),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "يمكنك طرح أسئلة قانونية للحصول على التوجيه والاستناد إلى المواد القانونية المعتمدة.",
+            _t('اسألني في أي حاجة عن اللائحة', 'Ask me anything in the bylaws'),
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 32),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              "💡 أسئلة شائعة ومقترحة:",
-              style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: Colors.grey.shade800),
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppTokens.text,
+              height: 1.4,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: AppTokens.s8),
+          Text(
+            _t('بجاوب من لائحة المعهد وقواعده الداخلية، ومش بفتي.',
+                'I answer from the institute bylaws and internal rules only.'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AppTokens.textSecondary,
+              height: 1.7,
+            ),
+          ),
+          const SizedBox(height: AppTokens.s24),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              _t('أسئلة مقترحة', 'Suggested questions'),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTokens.text,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppTokens.s12),
           Wrap(
-            spacing: 8,
-            runSpacing: 10,
-            children: _suggestedQuestions.map((q) {
-              return ActionChip(
-                avatar: const Icon(Icons.help_outline,
-                    size: 16, color: Color(0xFF1E3A8A)),
-                label: Text(q, style: const TextStyle(fontSize: 13)),
-                backgroundColor: Colors.white,
-                side: BorderSide(
-                    color: const Color(0xFF1E3A8A).withValues(alpha: 0.3)),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20)),
-                onPressed: () => _handleSubmitted(q),
-              );
-            }).toList(),
+            spacing: AppTokens.s8,
+            runSpacing: AppTokens.s8,
+            children: [
+              for (final q in _suggestedQuestions)
+                HtiChip(
+                  label: q,
+                  icon: const Icon(Icons.help_outline_rounded,
+                      size: 14, color: AppTokens.textSecondary),
+                  onTap: () => _handleSubmitted(q),
+                ),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildTypingBubble() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppTokens.s8),
+      child: Row(
+        children: [
+          _assistantAvatar(),
+          const SizedBox(width: AppTokens.s8),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.s16,
+              vertical: AppTokens.s12,
+            ),
+            decoration: BoxDecoration(
+              color: AppTokens.surface,
+              borderRadius: const BorderRadius.only(
+                topLeft: Radius.circular(AppTokens.radiusCard),
+                topRight: Radius.circular(AppTokens.radiusCard),
+                bottomLeft: Radius.circular(AppTokens.s4),
+                bottomRight: Radius.circular(AppTokens.radiusCard),
+              ),
+              border: Border.all(color: AppTokens.line),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTokens.blue600,
+                  ),
+                ),
+                const SizedBox(width: AppTokens.s8),
+                Text(
+                  _t('بيدور في اللائحة…', 'Searching the bylaws…'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppTokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _assistantAvatar() {
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: AppTokens.iconBoxBg,
+        borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
+      ),
+      alignment: Alignment.center,
+      child: const Icon(Icons.auto_awesome_rounded,
+          size: 16, color: AppTokens.blue600),
     );
   }
 
   Widget _buildMessageBubble(ChatMessage message) {
     final isUser = message.isUser;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
+      padding: const EdgeInsets.symmetric(vertical: AppTokens.s4),
       child: Row(
         mainAxisAlignment:
             isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (!isUser) ...[
-            const CircleAvatar(
-              radius: 16,
-              backgroundColor: Color(0xFF1E3A8A),
-              child: Icon(Icons.smart_toy, size: 18, color: Colors.white),
-            ),
-            const SizedBox(width: 8),
+            _assistantAvatar(),
+            const SizedBox(width: AppTokens.s8),
           ],
           Flexible(
             child: Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(AppTokens.s12),
               decoration: BoxDecoration(
-                color: isUser ? const Color(0xFF1E3A8A) : Colors.white,
+                color: isUser ? AppTokens.navy900 : AppTokens.surface,
                 borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(isUser ? 16 : 4),
-                  bottomRight: Radius.circular(isUser ? 4 : 16),
+                  topLeft: const Radius.circular(AppTokens.radiusCard),
+                  topRight: const Radius.circular(AppTokens.radiusCard),
+                  bottomLeft:
+                      Radius.circular(isUser ? AppTokens.radiusCard : AppTokens.s4),
+                  bottomRight:
+                      Radius.circular(isUser ? AppTokens.s4 : AppTokens.radiusCard),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-                border: isUser ? null : Border.all(color: Colors.grey.shade200),
+                border: isUser ? null : Border.all(color: AppTokens.line),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,106 +395,139 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
                   SelectableText(
                     message.text,
                     style: TextStyle(
-                      color: isUser ? Colors.white : Colors.black87,
-                      fontSize: 14,
-                      height: 1.4,
+                      color: isUser ? Colors.white : AppTokens.text,
+                      fontSize: 13.5,
+                      height: 1.7,
                     ),
                   ),
                   if (!isUser) ...[
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: InkWell(
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(text: message.text));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('تم نسخ النص بنجاح'),
-                              duration: Duration(seconds: 2),
+                    const SizedBox(height: AppTokens.s8),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppTokens.s8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTokens.iconBoxBg,
+                            borderRadius:
+                                BorderRadius.circular(AppTokens.radiusChip),
+                          ),
+                          child: Text(
+                            _t('من اللائحة', 'From the bylaws'),
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTokens.blue600,
                             ),
-                          );
-                        },
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.copy,
-                                size: 14, color: Colors.grey.shade600),
-                            const SizedBox(width: 4),
-                            Text(
-                              "نسخ النص",
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.grey.shade600),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
+                        const Spacer(),
+                        Pressable(
+                          onTap: () {
+                            Clipboard.setData(
+                                ClipboardData(text: message.text));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text(_t('تم نسخ النص', 'Copied')),
+                                duration: const Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.copy_rounded,
+                                  size: 13, color: AppTokens.textSecondary),
+                              const SizedBox(width: 4),
+                              Text(
+                                _t('نسخ', 'Copy'),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: AppTokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ],
               ),
             ),
           ),
-          if (isUser) ...[
-            const SizedBox(width: 8),
-            const CircleAvatar(
-              radius: 16,
-              backgroundColor: Color(0xFF3B82F6),
-              child: Icon(Icons.person, size: 18, color: Colors.white),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  Widget _buildInputComposer(AppLocalizations? loc) {
+  Widget _buildInputComposer() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.s20,
+        AppTokens.s8,
+        AppTokens.s20,
+        AppTokens.s12,
       ),
-      child: SafeArea(
-        child: Row(
-          children: [
-            Expanded(
+      decoration: const BoxDecoration(
+        color: AppTokens.bg,
+        border: Border(top: BorderSide(color: AppTokens.line)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: AppTokens.fieldHeight),
+              padding: const EdgeInsets.symmetric(horizontal: AppTokens.s16),
+              decoration: BoxDecoration(
+                color: AppTokens.surface,
+                borderRadius: BorderRadius.circular(AppTokens.radiusField),
+                border: Border.all(color: AppTokens.line, width: 1.2),
+              ),
+              alignment: Alignment.center,
               child: TextField(
                 controller: _textController,
                 textInputAction: TextInputAction.send,
                 onSubmitted: _handleSubmitted,
                 minLines: 1,
                 maxLines: 4,
+                style: const TextStyle(fontSize: 13.5),
                 decoration: InputDecoration(
-                  hintText: loc?.translate('typeQuestionHint') ??
-                      'اكتب سؤالك أو استفسارك القانوني هنا...',
-                  hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  filled: true,
-                  fillColor: Colors.grey.shade100,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide.none,
+                  border: InputBorder.none,
+                  isDense: true,
+                  hintText: _t('اكتب سؤالك عن اللائحة…',
+                      'Type your question about the bylaws…'),
+                  hintStyle: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppTokens.textSecondary,
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            Material(
-              color: const Color(0xFF1E3A8A),
-              borderRadius: BorderRadius.circular(24),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(24),
-                onTap: () => _handleSubmitted(_textController.text),
-                child: const Padding(
-                  padding: EdgeInsets.all(12.0),
-                  child:
-                      Icon(Icons.send_rounded, color: Colors.white, size: 20),
-                ),
+          ),
+          const SizedBox(width: AppTokens.s8),
+          Pressable(
+            onTap: () => _handleSubmitted(_textController.text),
+            haptic: true,
+            child: Container(
+              width: AppTokens.fieldHeight,
+              height: AppTokens.fieldHeight,
+              decoration: BoxDecoration(
+                gradient: AppTokens.primaryGradient,
+                borderRadius: BorderRadius.circular(AppTokens.radiusField),
+                boxShadow: AppTokens.primaryBtnShadow,
               ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.send_rounded,
+                  size: 20, color: Colors.white),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

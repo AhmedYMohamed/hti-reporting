@@ -1,11 +1,14 @@
 import 'package:dio/dio.dart';
+
 import 'report_service.dart';
 
+/// Ù…Ø³Ø§Ø¹Ø¯ Ù„Ø§Ø¦Ø­Ø© Ø§Ù„Ù…Ø¹Ù‡Ø¯ â€” POST /api/v1/assistant/chat
+/// Ø§Ù„Ø·Ù„Ø¨: {"query": "..."} ÙˆØ§Ù„Ø±Ø¯: {"answer": "...", "sources": [...]}
 class ChatbotService {
   final Dio _dio = Dio(BaseOptions(
     baseUrl: ReportService.baseUrl,
-    connectTimeout: const Duration(seconds: 45000),
-    receiveTimeout: const Duration(seconds: 45000),
+    connectTimeout: const Duration(seconds: 45),
+    receiveTimeout: const Duration(seconds: 45),
   ));
 
   Future<String> sendQuery({
@@ -14,10 +17,8 @@ class ChatbotService {
   }) async {
     try {
       final response = await _dio.post(
-        '/api/v1/chatbot/chat',
-        data: {
-          'query': query,
-        },
+        '/api/v1/assistant/chat',
+        data: {'query': query},
         options: Options(
           headers: {
             'Authorization': 'Bearer $token',
@@ -26,18 +27,20 @@ class ChatbotService {
         ),
       );
 
-      if (response.statusCode == 200 && response.data != null) {
-        return response.data['answer'] ?? response.data['response'] ?? 'لم يتم إرجاع إجابة.';
+      final data = response.data;
+      if (data is Map && data['answer'] != null) {
+        return data['answer'].toString();
       }
-      throw Exception('أخفق الاتصال بنظام المستشار القانوني');
+      return 'Ù„Ù… ÙŠØªÙ… Ø¥Ø±Ø¬Ø§Ø¹ Ø¥Ø¬Ø§Ø¨Ø©.';
     } on DioException catch (e) {
-      if (e.response != null) {
-        final detail = e.response?.data['detail'] ?? e.response?.data['message'] ?? e.message;
+      final data = e.response?.data;
+      if (data is Map) {
+        final detail = data['detail'] ?? data['message'] ?? e.message;
         throw Exception('$detail');
       }
-      throw Exception('تعذر الاتصال بالخادم: ${e.message}');
+      throw Exception('ØªØ¹Ø°Ø± Ø§Ù„Ø§ØªØµØ§Ù„ Ø¨Ø§Ù„Ø®Ø§Ø¯Ù…: ${e.message}');
     } catch (e) {
-      throw Exception('خطأ غير متوقع: $e');
+      throw Exception('Ø®Ø·Ø£ ØºÙŠØ± Ù…ØªÙˆÙ‚Ø¹: $e');
     }
   }
 }

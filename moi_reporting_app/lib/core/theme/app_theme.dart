@@ -4,7 +4,7 @@ import 'app_tokens.dart';
 class AppTheme {
   AppTheme._();
 
-  static const fontFamily = 'Noto Kufi Arabic';
+  static const fontFamily = 'HtiArabic';
 
   static ThemeData get light {
     const colorScheme = ColorScheme(

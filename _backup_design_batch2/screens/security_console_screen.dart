@@ -1,0 +1,483 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:geolocator/geolocator.dart';
+import '../providers/auth_provider.dart';
+import '../l10n/app_localizations.dart';
+import '../services/security_service.dart';
+import '../core/theme/app_tokens.dart';
+import '../widgets/language_switcher_button.dart';
+import 'security_report_details_screen.dart';
+import 'security_map_screen.dart';
+import 'notification_center_screen.dart';
+import '../services/location_service.dart';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+class OfficerDashboardScreen extends StatefulWidget {
+  const OfficerDashboardScreen({super.key});
+
+  @override
+  State<OfficerDashboardScreen> createState() => _OfficerDashboardScreenState();
+}
+
+class _OfficerDashboardScreenState extends State<OfficerDashboardScreen> {
+  final OfficerService _officerService = OfficerService();
+  bool _isLoading = false;
+  Map<String, int> _stats = {
+    'Submitted': 0,
+    'InProgress': 0,
+    'Resolved': 0,
+  };
+
+  List<Map<String, dynamic>> _nearbyReports = [];
+  double? _currentLat;
+  double? _currentLon;
+  String _locationStatus = 'Fetching location...';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _fetchLocationAndData();
+    });
+  }
+
+  Future<void> _getCurrentLocation() async {
+    final loc = AppLocalizations.of(context);
+    try {
+      final Position position = await LocationService.getCurrentLocation();
+      _currentLat = position.latitude;
+      _currentLon = position.longitude;
+
+      String addressName =
+          '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
+
+      final fetchedName = await _officerService.getLocationName(
+          position.latitude, position.longitude);
+      if (fetchedName != null && fetchedName.isNotEmpty) {
+        addressName = fetchedName;
+      }
+
+      if (mounted) {
+        final zonePrefix = loc?.translate('zone') ?? 'Zone';
+        setState(() {
+          _locationStatus = '$zonePrefix: $addressName';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _locationStatus = loc?.translate('errorFetchingLocation') ?? 'Active Area');
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _parseReports(List<dynamic> reportsData) {
+    return reportsData
+        .map((e) => {
+              'id': e['reportId'].toString(),
+              'title': e['title'] ?? 'No Title',
+              'location': e['location'] ?? 'Unknown Location',
+              'status': e['status'] ?? 'Submitted',
+              'latitude': e['latitude'],
+              'longitude': e['longitude'],
+              'date': e['createdAt'] != null
+                  ? DateTime.parse(e['createdAt'])
+                      .toLocal()
+                      .toString()
+                      .split(' ')[0]
+                  : 'N/A',
+            })
+        .toList();
+  }
+
+  Future<void> _fetchLocationAndData() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoading = true;
+      final loc = AppLocalizations.of(context);
+      _locationStatus = loc?.translate('fetchingLocation') ?? 'Fetching location...';
+    });
+
+    try {
+      await _getCurrentLocation();
+      final results = await Future.wait([
+        _officerService.getDashboardStats(),
+        _officerService.getNearbyReports(
+          latitude: _currentLat,
+          longitude: _currentLon,
+        ),
+      ]);
+
+      if (mounted) {
+        setState(() {
+          _stats = Map<String, int>.from(results[0] as Map<String, dynamic>);
+          _nearbyReports = _parseReports(results[1] as List<dynamic>);
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _fetchData() async {
+    await _fetchLocationAndData();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = AppLocalizations.of(context);
+
+    return Scaffold(
+      backgroundColor: AppTokens.bg,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            expandedHeight: 190.0,
+            floating: false,
+            pinned: true,
+            backgroundColor: AppTokens.navy900,
+            flexibleSpace: Container(
+              decoration: const BoxDecoration(
+                gradient: AppTokens.heroGradient,
+              ),
+              child: FlexibleSpaceBar(
+                title: Text(
+                  loc?.translate('officerDashboard') ?? 'Officer Dashboard',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, color: Colors.white),
+                ),
+                background: Stack(
+                  children: [
+                    Positioned(
+                      right: -30,
+                      top: -20,
+                      child: Icon(Icons.shield,
+                          size: 150,
+                          color: Colors.white.withValues(alpha: 0.08)),
+                    ),
+                    Positioned(
+                      left: -20,
+                      bottom: -30,
+                      child: Icon(Icons.water_drop,
+                          size: 110,
+                          color: AppTokens.iconBoxBg.withValues(alpha: 0.18)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 20.0, bottom: 60.0),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            loc?.translate('greetingsOfficer') ?? 'Greetings, Officer',
+                            style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.75),
+                                fontSize: 16),
+                          ),
+                          Text(_locationStatus,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 14)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.notifications, color: Colors.white),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const NotificationCenterScreen()),
+                  );
+                },
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4.0, vertical: 8.0),
+                child: LanguageSwitcherButton(),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh, color: Colors.white),
+                onPressed: _fetchLocationAndData,
+                tooltip: loc?.translate('refresh') ?? 'Refresh',
+              ),
+              IconButton(
+                icon: const Icon(Icons.map_outlined, color: Colors.white),
+                onPressed: () {
+                  if (_currentLat != null && _currentLon != null) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => OfficerMapScreen(
+                          reports: _nearbyReports,
+                          initialLat: _currentLat!,
+                          initialLon: _currentLon!,
+                        ),
+                      ),
+                    );
+                  } else {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(loc?.translate('waitForLocation') ??
+                            'Wait for location to be fetched...')));
+                  }
+                },
+                tooltip: loc?.translate('viewReportsMap') ?? 'View Reports on Map',
+              ),
+              IconButton(
+                icon: const Icon(Icons.logout, color: Colors.white),
+                tooltip: loc?.translate('logout') ?? 'Logout',
+                onPressed: () {
+                  context.read<AuthProvider>().logout();
+                },
+              )
+            ],
+          ),
+          SliverToBoxAdapter(
+            child: _isLoading
+                ? const Padding(
+                    padding: EdgeInsets.all(40.0),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: AppTokens.blue600)),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                        child: Text(
+                          loc?.translate('liveStatistics') ?? 'Live Statistics',
+                          style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: AppTokens.text),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _buildStatsRow(loc),
+                      const SizedBox(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20.0),
+                            child: Text(
+                              loc?.translate('nearbyReports') ?? 'Nearby Reports',
+                              style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTokens.text),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.refresh,
+                                color: AppTokens.blue600),
+                            onPressed: _fetchLocationAndData,
+                            tooltip: loc?.translate('refresh') ?? 'Refresh',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                  ),
+          ),
+          if (!_isLoading)
+            _nearbyReports.isEmpty
+                ? SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(40.0),
+                      child: Center(
+                          child: Text(
+                              loc?.translate('noNearbyReports') ??
+                                  'No nearby reports found in your active service area.',
+                              style: const TextStyle(
+                                  color: AppTokens.textSecondary))),
+                    ),
+                  )
+                : SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) {
+                        final report = _nearbyReports[index];
+                        return _buildReportCard(context, report, loc);
+                      },
+                      childCount: _nearbyReports.length,
+                    ),
+                  ),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatsRow(AppLocalizations? loc) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          Expanded(
+              child: _buildStatCard(
+                  loc?.translate('submitted') ?? 'Submitted',
+                  _stats['Submitted'] ?? 0,
+                  [AppTokens.indigo700, AppTokens.navy900],
+                  Icons.assignment)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _buildStatCard(
+                  loc?.translate('execution') ?? 'Execution',
+                  _stats['InProgress'] ?? 0,
+                  [AppTokens.turquoise500, AppTokens.turquoise500],
+                  Icons.pending_actions)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: _buildStatCard(
+                  loc?.translate('resolved') ?? 'Resolved',
+                  _stats['Resolved'] ?? 0,
+                  [AppTokens.statusResolvedFg, AppTokens.turquoise500],
+                  Icons.check_circle_outline)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatCard(
+      String title, int value, List<Color> gradientColors, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16.0, horizontal: 8.0),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: gradientColors,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: gradientColors[0].withValues(alpha: 0.35),
+            blurRadius: 10,
+            offset: const Offset(0, 5),
+          )
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, color: Colors.white, size: 24),
+          const SizedBox(height: 8),
+          Text(value.toString(),
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold)),
+          const SizedBox(height: 4),
+          Text(title,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.85), fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReportCard(BuildContext context, Map<String, dynamic> report, AppLocalizations? loc) {
+    final Color statusColor = statusFg(report['status']);
+    final rawStatus = report['status'] ?? 'Submitted';
+    final translatedStatus = loc?.translate('status_${rawStatus.toString().toLowerCase()}') ?? rawStatus;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 8.0),
+      color: AppTokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: AppTokens.iconBoxBg.withValues(alpha: 0.6)),
+      ),
+      elevation: 2,
+      shadowColor: AppTokens.blue600.withValues(alpha: 0.15),
+      child: InkWell(
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) =>
+                  OfficerReportDetailsScreen(reportId: report['id']),
+            ),
+          ).then((_) => _fetchData());
+        },
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.all(16.0),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: const BoxDecoration(
+                  color: AppTokens.bg,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.report_problem,
+                    color: AppTokens.blue600),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(report['title'],
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: AppTokens.text)),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        const Icon(Icons.location_on,
+                            size: 14, color: AppTokens.textSecondary),
+                        const SizedBox(width: 4),
+                        Expanded(
+                            child: Text(report['location'],
+                                style: const TextStyle(
+                                    color: AppTokens.textSecondary,
+                                    fontSize: 12),
+                                overflow: TextOverflow.ellipsis)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      translatedStatus,
+                      style: TextStyle(
+                          color: statusColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(report['date'],
+                      style: const TextStyle(
+                          color: AppTokens.textSecondary, fontSize: 12)),
+                ],
+              )
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

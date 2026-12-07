@@ -1,17 +1,47 @@
+name: hti-reporting
+
 services:
   db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "ChangeMe_Strong!123"
-    ports: ["1433:1433"]
+    ports:
+      - "11433:1433"
+    volumes:
+      - hti-mssql-data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
   api:
-    build: .
-    depends_on: [db]
-    env_file: .env
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
-      SQLALCHEMY_DATABASE_URI_OPS: "Driver={ODBC Driver 18 for SQL Server};Server=db,1433;Database=hti_ops;UID=sa;PWD=ChangeMe_Strong!123;TrustServerCertificate=yes"
+      API_VERSION: v1
+      DEBUG: "true"
+      ENVIRONMENT: development
+      LOCAL_STORAGE_PATH: ./local_storage
+      MUNSIT_API_KEY: ""
+      MUNSIT_URL: https://api.cntxt.tools/audio/transcribe
+      OLLAMA_MODEL: qwen2.5:7b
+      OLLAMA_URL: http://localhost:11434
       RAG_DOCS_PATH: /app/RAG_pipeline/Regulations
       RAG_INDEX_PATH: /app/RAG_pipeline/faiss_index
-    ports: ["8000:8000"]
-    volumes: ["./RAG_pipeline/Regulations:/app/RAG_pipeline/Regulations"]
+      SECRET_KEY: yY3OrezgmUblBjMQ5wN6jppoKSEYN1zzZBY4nDPOcST
+      SQLALCHEMY_DATABASE_URI_ANALYTICS: ""
+      SQLALCHEMY_DATABASE_URI_OPS: "Driver={ODBC Driver 18 for SQL Server};Server=db,1433;Database=hti_ops;UID=sa;PWD=ChangeMe_Strong!123;TrustServerCertificate=yes"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./RAG_pipeline/Regulations:/app/RAG_pipeline/Regulations
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  hti-mssql-data:

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
-import '../l10n/app_localizations.dart';
+
 import '../core/theme/app_tokens.dart';
+import '../core/widgets/orbit_hero.dart';
+import '../core/widgets/pressable.dart';
+import '../l10n/app_localizations.dart';
+import '../providers/auth_provider.dart';
 
 class BiometricGateScreen extends StatefulWidget {
   const BiometricGateScreen({super.key});
@@ -15,7 +18,7 @@ class _BiometricGateScreenState extends State<BiometricGateScreen> {
   @override
   void initState() {
     super.initState();
-    // Auto-trigger biometric authentication on mount
+    // محاولة فتح تلقائية أول ما الشاشة تفتح
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _authenticate();
     });
@@ -32,112 +35,193 @@ class _BiometricGateScreenState extends State<BiometricGateScreen> {
     final auth = Provider.of<AuthProvider>(context);
 
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: AppTokens.heroGradient,
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32.0, vertical: 24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Spacer(),
-                // Beautiful icon shield/fingerprint design
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.all(32),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.1),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: Colors.white.withOpacity(0.2),
-                        width: 2,
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.lock_person_outlined,
-                      size: 80,
-                      color: Colors.white,
-                    ),
-                  ),
+      backgroundColor: AppTokens.bg,
+      body: Stack(
+        children: [
+          Column(
+            children: [
+              OrbitHero(
+                height: 320,
+                moonAngle: 0.95,
+                child: _buildHero(loc),
+              ),
+              Expanded(child: ColoredBox(color: AppTokens.bg)),
+            ],
+          ),
+          SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(top: 236, bottom: AppTokens.s24),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppTokens.s20),
+                child: _buildCard(auth, loc),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHero(AppLocalizations? loc) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.s20,
+        AppTokens.s20,
+        AppTokens.s20,
+        0,
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.12),
+              border: Border.all(color: AppTokens.turquoise500, width: 2.5),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.fingerprint,
+                size: 34, color: Colors.white),
+          ),
+          const SizedBox(height: AppTokens.s16),
+          Text(
+            loc?.translate('appLockedTitle') ?? 'التطبيق مقفول',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: AppTokens.s4),
+          Text(
+            loc?.translate('appLockedSubtitle') ??
+                'افتح بالبصمة أو بكلمة السر',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.72),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              height: 1.7,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCard(AuthProvider auth, AppLocalizations? loc) {
+    return Container(
+      padding: const EdgeInsets.all(AppTokens.s20),
+      decoration: BoxDecoration(
+        color: AppTokens.surface,
+        borderRadius: BorderRadius.circular(AppTokens.radiusSheet),
+        boxShadow: AppTokens.loginShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: AppTokens.iconBox,
+                height: AppTokens.iconBox,
+                decoration: BoxDecoration(
+                  color: AppTokens.iconBoxBg,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusIcon),
                 ),
-                const SizedBox(height: 40),
-                Text(
-                  loc?.translate('appLockedTitle') ?? 'App Locked',
-                  textAlign: TextAlign.center,
+                alignment: Alignment.center,
+                child: const Icon(Icons.lock_outline_rounded,
+                    size: 20, color: AppTokens.blue600),
+              ),
+              const SizedBox(width: AppTokens.s12),
+              Expanded(
+                child: Text(
+                  'جلسة مقفولة لحماية بياناتك',
                   style: const TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white,
-                    letterSpacing: 0.5,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppTokens.text,
+                    height: 1.6,
                   ),
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  loc?.translate('appLockedSubtitle') ??
-                      'Please authenticate using biometrics or device PIN to continue.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: Colors.white.withOpacity(0.7),
-                    height: 1.4,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppTokens.s20),
+          if (auth.isAuthenticating)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppTokens.s12),
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: AppTokens.blue600,
                   ),
                 ),
-                const Spacer(),
-                if (auth.isAuthenticating)
-                  const Center(
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                    ),
-                  )
-                else ...[
-                  ElevatedButton.icon(
-                    onPressed: _authenticate,
-                    icon: const Icon(Icons.fingerprint, color: AppTokens.navy900),
-                    label: Text(
-                      loc?.translate('verifyIdentity') ?? 'Verify Identity',
+              ),
+            )
+          else ...[
+            Pressable(
+              onTap: _authenticate,
+              haptic: true,
+              child: Container(
+                height: AppTokens.buttonHeight,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  gradient: AppTokens.primaryGradient,
+                  borderRadius: BorderRadius.circular(AppTokens.radiusButton),
+                  boxShadow: AppTokens.primaryBtnShadow,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.fingerprint,
+                        size: 20, color: Colors.white),
+                    const SizedBox(width: AppTokens.s8),
+                    Text(
+                      loc?.translate('verifyIdentity') ?? 'تأكيد الهوية',
                       style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppTokens.navy900,
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: AppTokens.navy900,
-                      padding: const EdgeInsets.symmetric(vertical: 16),
-                      elevation: 4,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton.icon(
-                    onPressed: () {
-                      auth.logout();
-                    },
-                    icon: const Icon(Icons.logout, color: Colors.white70, size: 18),
-                    label: Text(
-                      loc?.translate('useDifferentAccount') ?? 'Use Different Account',
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: AppTokens.s8),
+            Pressable(
+              onTap: () => auth.logout(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppTokens.s12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.logout_rounded,
+                        size: 16, color: AppTokens.textSecondary),
+                    const SizedBox(width: AppTokens.s8),
+                    Text(
+                      loc?.translate('useDifferentAccount') ??
+                          'استخدم حساب تاني',
                       style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
+                        color: AppTokens.textSecondary,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 24),
-              ],
+                  ],
+                ),
+              ),
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }

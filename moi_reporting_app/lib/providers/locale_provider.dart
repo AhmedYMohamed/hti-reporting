@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LocaleProvider extends ChangeNotifier {
+  /// العربية هي اللغة الافتراضية للتطبيق.
+  ///
+  /// المفتاح اتغيّر لـ language_code_v2 عن قصد: أي قيمة قديمة متخزنة
+  /// ('en') من نسخة سابقة ما تفرضش الإنجليزي على المستخدم، والاختيار
+  /// الجديد بيتحفظ تحت المفتاح الجديد.
+  static const String _prefsKey = 'language_code_v2';
+
   Locale _locale = const Locale('ar');
 
   LocaleProvider() {
@@ -14,7 +21,7 @@ class LocaleProvider extends ChangeNotifier {
   Future<void> _loadSavedLocale() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final langCode = prefs.getString('language_code');
+      final langCode = prefs.getString(_prefsKey);
       if (langCode != null && (langCode == 'ar' || langCode == 'en')) {
         _locale = Locale(langCode);
         notifyListeners();
@@ -28,7 +35,7 @@ class LocaleProvider extends ChangeNotifier {
     notifyListeners();
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('language_code', locale.languageCode);
+      await prefs.setString(_prefsKey, locale.languageCode);
     } catch (_) {}
   }
 

@@ -52,7 +52,7 @@ class _ReportChatWidgetState extends State<ReportChatWidget> {
     }
     try {
       final response = await _dio.get(
-        '/api/v1/lawyer/reports/${widget.reportId}/messages',
+        '/api/v1/reports/${widget.reportId}/messages',
         options: Options(
           headers: {'Authorization': 'Bearer ${widget.token}'},
         ),
@@ -86,7 +86,7 @@ class _ReportChatWidgetState extends State<ReportChatWidget> {
 
     try {
       final response = await _dio.post(
-        '/api/v1/lawyer/reports/${widget.reportId}/messages',
+        '/api/v1/reports/${widget.reportId}/messages',
         data: {'messageText': text},
         options: Options(
           headers: {'Authorization': 'Bearer ${widget.token}'},
@@ -234,11 +234,11 @@ class _ReportChatWidgetState extends State<ReportChatWidget> {
   Widget _buildMessageBubble(ReportMessageModel msg, bool isMe, AppLocalizations? loc) {
     String senderLabel;
     if (isMe) {
-      senderLabel = loc?.locale.languageCode == 'ar' ? 'أنت' : 'You';
-    } else if (msg.senderRole == 'lawyer') {
-      senderLabel = loc?.translate('lawyer') ?? 'Advocate';
+      senderLabel = loc?.locale.languageCode == 'ar' ? 'Ø£Ù†Øª' : 'You';
+    } else if (msg.isFromSecurity) {
+      senderLabel = loc?.locale.languageCode == 'ar' ? 'Ø§Ù„Ø£Ù…Ù†' : 'Security';
     } else {
-      senderLabel = loc?.translate('citizen') ?? 'Citizen';
+      senderLabel = loc?.locale.languageCode == 'ar' ? 'Ø§Ù„Ø·Ø§Ù„Ø¨' : 'Student';
     }
 
     return Align(

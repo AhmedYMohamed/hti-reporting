@@ -15,3 +15,11 @@
 | المرحلة 5 | `moi_reporting_app/lib/theme/app_tokens.dart`, `moi_reporting_app/lib/theme/app_theme.dart` | إنشاء التوكنز والثيم (مدار ليلي) وإزالة `app_colors.dart` | - | - |
 | المرحلة 6 | `moi_reporting_app/pubspec.yaml`, `moi_reporting_app/lib/core/constants/*`, `moi_reporting_app/lib/services/*` | إزالة Firebase/FCM، إضافة ثوابت المباني والخيارات، وتحديث الخدمات | - | - |
 | المرحلة 7-8 | `moi_reporting_app/lib/screens/*`, `moi_reporting_app/lib/widgets/skeleton_box.dart` | إزالة شاشات المحامي، إعادة تسمية شاشات الأمن والمساعد، إضافة شاشة انتظار التفعيل وSkeletonBox | - | - |
+| المرحلة 9 | `hti-dashboard/pubspec.yaml`, `hti-dashboard/lib/theme/*` | تحديث اسم المشروع ونسخ ثيم Orbit Night | 4613 issues (بدون `flutter pub get`) | - |
+| المرحلة 10 | `.env.example`, `docker-compose.local.yml`, `DEPLOY.md`, `DELIVERY_REPORT.md` | تجهيز ملفات التشغيل المحلي والتسليم | 253 issues (مرجعيات متبقية في الشاشات القديمة) | `ModuleNotFoundError: No module named 'fastapi'` |
+
+## الكوربس (RAG)
+- مجلد `RAG_pipeline/Regulations/` جاهز وفارغ — **الكوربس محتاج ملفات لائحة (PDF)** ثم تشغيل `python RAG_pipeline/rebuild_index.py`.
+
+## الأصل لم يُعدّل
+- الريبوهات الأصلية لم تُمسّ بأي تعديل أو commit.

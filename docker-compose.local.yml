@@ -1,0 +1,17 @@
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "ChangeMe_Strong!123"
+    ports: ["1433:1433"]
+  api:
+    build: .
+    depends_on: [db]
+    env_file: .env
+    environment:
+      SQLALCHEMY_DATABASE_URI_OPS: "Driver={ODBC Driver 18 for SQL Server};Server=db,1433;Database=hti_ops;UID=sa;PWD=ChangeMe_Strong!123;TrustServerCertificate=yes"
+      RAG_DOCS_PATH: /app/RAG_pipeline/Regulations
+      RAG_INDEX_PATH: /app/RAG_pipeline/faiss_index
+    ports: ["8000:8000"]
+    volumes: ["./RAG_pipeline/Regulations:/app/RAG_pipeline/Regulations"]

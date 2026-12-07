@@ -3,7 +3,7 @@ from ollama import Client
 
 def ask_llm(prompt: str) -> str:
     host = os.getenv("OLLAMA_URL") or os.getenv("OLLAMA_HOST") or "http://localhost:11434"
-    model = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+    model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     client = Client(host=host)
     response = client.chat(
         model=model,

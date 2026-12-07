@@ -182,9 +182,10 @@ def get_report_messages(
         .all()
     )
     if report.isAnonymous and current_user.role in ("security", "admin"):
-        for m in msgs:
-            if m.senderRole == "student":
-                m.senderId = "مجهول"
+        return [
+            ReportMessageResponse.model_validate(m).model_copy(update={"senderId": "مجهول"})
+            for m in msgs
+        ]
     return msgs
 
 
@@ -220,6 +221,6 @@ def send_report_message(
                 db=db,
             )
 
-    if report.isAnonymous and current_user.role in ("security", "admin") and msg.senderRole == "student":
-        msg.senderId = "مجهول"
+    if report.isAnonymous and current_user.role in ("security", "admin") and sender_role == "student":
+        return ReportMessageResponse.model_validate(msg).model_copy(update={"senderId": "مجهول"})
     return msg

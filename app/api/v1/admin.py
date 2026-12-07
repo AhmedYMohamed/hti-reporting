@@ -11,7 +11,22 @@ from app.services.analytics_service import AnalyticsService
 from app.schemas.analytics import DashboardStatsResponse , MonthlyCategoryCount , CategoryStatusStats , StatusCountStats     
 from app.models.user import User
 
+from datetime import datetime, timedelta, timezone
+from app.core.constants import REPORT_STATUSES, SECURITY_TEAMS
+from app.models.building import Building
+from app.models.report import Report
+from app.services.report_service import ReportService
+
 router = APIRouter()
+
+
+def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin privileges required",
+        )
+    return current_user
 
 @router.get(
     "/dashboard/stats",
@@ -202,3 +217,66 @@ def get_cold_status_counts(db: Session = Depends(get_db_analytics),current_user:
     except Exception as e:
         empty_data = {s: 0 for s in AnalyticsService.TARGET_STATUSES}
         return StatusCountStats(counts=empty_data)
+
+
+@router.get("/dashboard/by-building", summary="Get report counts per building from Ops DB")
+def get_dashboard_by_building(
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(require_admin),
+):
+    buildings = db.query(Building).filter(Building.isActive == True).order_by(Building.sortOrder.asc()).all()
+    result = []
+    for b in buildings:
+        total = db.query(Report).filter(Report.buildingId == b.code).count()
+        open_count = db.query(Report).filter(
+            Report.buildingId == b.code,
+            Report.status.notin_(["Resolved", "Rejected"]),
+        ).count()
+        result.append({
+            "buildingId": b.code,
+            "nameAr": b.nameAr,
+            "nameEn": b.nameEn,
+            "total": total,
+            "openCount": open_count,
+        })
+    return result
+
+
+@router.get("/dashboard/by-team", summary="Get report counts per team from Ops DB")
+def get_dashboard_by_team(
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(require_admin),
+):
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=48)
+    result = []
+    for t in SECURITY_TEAMS:
+        tq = db.query(Report).filter(Report.team == t)
+        result.append({
+            "team": t,
+            "openCount": tq.filter(Report.status.notin_(["Resolved", "Rejected"])).count(),
+            "assignedCount": tq.filter(Report.status == "Assigned").count(),
+            "overdueCount": tq.filter(
+                Report.status.notin_(["Resolved", "Rejected"]),
+                Report.createdAt <= cutoff,
+            ).count(),
+            "resolvedCount": tq.filter(Report.status == "Resolved").count(),
+        })
+    return result
+
+
+@router.get("/reports/overdue", summary="Get overdue reports (>48h open)")
+def get_overdue_reports(
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(require_admin),
+):
+    cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=48)
+    reports = (
+        db.query(Report)
+        .filter(
+            Report.status.notin_(["Resolved", "Rejected"]),
+            Report.createdAt <= cutoff,
+        )
+        .order_by(Report.createdAt.asc())
+        .all()
+    )
+    return [ReportService.to_response_dict(r, current_user) for r in reports]

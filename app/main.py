@@ -15,11 +15,11 @@ import logging
 
 from app.core.config import get_settings
 from app.core.database import test_database_connections, engine_ops
-from app.api.v1 import reports, admin, users, auth, voice, officer, lawyer, chatbot, notifications
-from app.api.v1.chatbot import warmup_rag_pipeline
+from app.api.v1 import reports, admin, users, auth, voice, security, assistant, notifications, buildings
+from app.api.v1.assistant import warmup_rag_pipeline
 
 # Import models to register with SQLAlchemy (but don't use them directly)
-from app.models import user, report, attachment, report_message
+from app.models import user, building, report, attachment, report_message, report_status_history
 
 settings = get_settings()
 
@@ -319,13 +319,12 @@ app.include_router(
 )
 
 app.include_router(
-    officer.router,
-    prefix="/api/v1/officer",
-    tags=["Officer"]
+    security.router,
+    prefix="/api/v1/security",
+    tags=["Security"],
 )
-
-app.include_router(lawyer.router, prefix="/api/v1/lawyer", tags=["Lawyer"])
-app.include_router(chatbot.router, prefix="/api/v1/chatbot", tags=["Chatbot"])
+app.include_router(assistant.router, prefix="/api/v1/assistant", tags=["Assistant"])
+app.include_router(buildings.router, prefix="/api/v1/buildings", tags=["Buildings"])
 app.include_router(notifications.router, prefix="/api/v1/notifications", tags=["Notifications"])
 
 @app.exception_handler(Exception)

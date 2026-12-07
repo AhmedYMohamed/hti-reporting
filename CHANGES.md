@@ -10,3 +10,4 @@
 | المرحلة 0 | `CHANGES.md` | استخدام الريبوهات المنسوخة مسبقًا `hti-reporting` و`hti-dashboard` | - | - |
 | المرحلة 1 | `app/core/config.py`, `app/core/constants.py`, `app/main.py`, `app/api/v1/voice.py`, `app/api/v1/admin.py`, `README.md` | تثبيت ثوابت HTI والفئات الـ 11 والمباني الـ 10 | - | - |
 | المرحلة 2 | `app/models/*`, `app/schemas/*`, `app/services/user_service.py`, `app/services/notification_service.py`, `app/api/v1/auth.py`, `app/api/v1/users.py` | إزالة دور المحامي وFCM، إضافة الرقم الجامعي والكارنيه والموافقة والفريق وإشعارات داخل التطبيق | - | - |
+| المرحلة 3 | `app/services/report_service.py`, `app/api/v1/reports.py`, `app/api/v1/security.py`, `app/api/v1/assistant.py`, `app/api/v1/buildings.py`, `app/api/v1/admin.py`, `app/services/analytics_service.py`, `app/main.py`, `database/migrations/2026_12_campus_migration.sql` | توجيه البلاغات للفرق تلقائيًا، صلاحيات الفرق والمشرف، سجل الحالة، إخفاء هوية المجهول، وتقارير المباني والفرق | - | - |

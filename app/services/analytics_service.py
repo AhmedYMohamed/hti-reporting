@@ -14,11 +14,13 @@ class AnalyticsService:
 
     # Define constants here to avoid repetition
     TARGET_CATEGORIES = [
-        'infrastructure', 'utilities', 'crime', 'traffic', 
-        'public_nuisance', 'environmental', 'other'
+        'security_safety', 'conduct_violations', 'bullying_harassment',
+        'maintenance_faults', 'cleanliness', 'utilities', 'halls_facilities',
+        'network_it', 'transport_waiting', 'medical_emergency', 'admin_complaints'
     ]
     TARGET_STATUSES = [
-        'Submitted', 'Assigned', 'InProgress', 'Resolved', 'Rejected'
+        'Submitted', 'UnderReview', 'Assigned', 'InProgress',
+        'Resolved', 'Rejected', 'ReturnedToReporter'
     ]
 
     # ==========================================

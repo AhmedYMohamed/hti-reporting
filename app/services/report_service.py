@@ -1,788 +1,429 @@
 import uuid
-from datetime import datetime, timezone
-from typing import Optional, List
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional
 
-from sqlalchemy.orm import selectinload, Session
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException, UploadFile, status
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, joinedload
 
-from app.services.blob_service import BlobStorageService
-from app.schemas.attachment import FileType
-
-from app.models.report import Report
+from app.core.constants import CATEGORY_TEAM, SECURITY_TEAMS, STATUS_LABELS_AR, TEAM_LABELS_AR
 from app.models.attachment import Attachment
-from app.schemas.report import (
-    ReportCreate, 
-    ReportResponse, 
-    ReportListResponse, 
-    ReportStatusUpdate
-)
+from app.models.building import Building
+from app.models.report import Report
+from app.models.report_status_history import ReportStatusHistory
+from app.models.user import User
+from app.schemas.report import ReportCreate, ReportStatusUpdate, ReportUpdate
+from app.services.blob_service import BlobStorageService
+from app.services.notification_service import NotificationService
 
-def utcnow():
-    """Helper function to get current UTC time"""
-    return datetime.now(timezone.utc)
+ALLOWED_TRANSITIONS = {
+    "Submitted": {"UnderReview", "Assigned", "Rejected"},
+    "UnderReview": {"Assigned", "Rejected", "ReturnedToReporter"},
+    "Assigned": {"InProgress", "Rejected"},
+    "InProgress": {"Resolved", "Rejected"},
+    "ReturnedToReporter": {"Submitted"},
+    "Resolved": set(),
+    "Rejected": set(),
+}
+
 
 class ReportService:
-    """Service layer for report operations"""
-    
+    @staticmethod
+    def _record_history(
+        db: Session,
+        report_id: str,
+        from_status: Optional[str],
+        to_status: str,
+        changed_by_id: Optional[str],
+        note: Optional[str] = None,
+    ) -> None:
+        entry = ReportStatusHistory(
+            statusHistoryId=f"hist-{uuid.uuid4()}",
+            reportId=report_id,
+            fromStatus=from_status,
+            toStatus=to_status,
+            changedById=changed_by_id,
+            note=note,
+        )
+        db.add(entry)
+
+    @staticmethod
+    def _check_view_access(report: Report, current_user: User) -> None:
+        if current_user.role == "admin":
+            return
+        if current_user.role == "student":
+            if report.userId != current_user.userId:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="غير مصرح لك بعرض هذا البلاغ")
+            return
+        if current_user.role == "security":
+            if report.team != current_user.team:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="البلاغ تابع لفريق آخر")
+            return
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="غير مصرح")
+
+    @staticmethod
+    def to_response_dict(report: Report, viewer: User) -> dict:
+        hide_identity = bool(report.isAnonymous) and viewer.role in ("security", "admin")
+        return {
+            "reportId": report.reportId,
+            "title": report.title,
+            "descriptionText": report.descriptionText,
+            "categoryId": report.categoryId,
+            "status": report.status,
+            "buildingId": report.buildingId,
+            "buildingName": report.building.nameAr if report.building else report.buildingId,
+            "locationDetail": report.locationDetail,
+            "priority": report.priority or "normal",
+            "team": report.team or "security",
+            "assignedToId": report.assignedToId,
+            "isAnonymous": bool(report.isAnonymous),
+            "location": report.locationRaw or "",
+            "latitude": report.latitude,
+            "longitude": report.longitude,
+            "aiConfidence": report.aiConfidence,
+            "createdAt": report.createdAt,
+            "updatedAt": report.updatedAt,
+            "userId": None if hide_identity else report.userId,
+            "reporterName": None if hide_identity else (report.user.email or report.user.userId if report.user else None),
+            "transcribedVoiceText": report.transcribedVoiceText,
+            "securityNote": report.securityNote,
+            "attachments": report.attachments or [],
+        }
+
     @staticmethod
     async def create_report_with_files(
         db: Session,
-        report_data: ReportCreate,
-        files: List[UploadFile],
-        user_id: Optional[str] = None
-    ) -> ReportResponse:
-        """
-        Create a report with file attachments
-        
-        Process:
-        1. Creates Report record in database
-        2. Uploads each file to Azure Blob Storage
-        3. Saves attachment metadata to database
-        4. Returns response with temporary SAS download URLs
-        
-        Args:
-            db: Database session
-            report_data: Report data from request
-            files: List of uploaded files
-            user_id: User ID (None for anonymous reports)
-        
-        Returns:
-            ReportResponse with report details and attachments
-        
-        Raises:
-            HTTPException: If file upload or database operation fails
-        """
-        
-        # --- 1. Create Report Record ---
-        report_id = f"R-{uuid.uuid4().hex[:8].upper()}"
-        
-        # Try to parse latitude and longitude from the location string (e.g. "30.01, 31.02")
-        parsed_lat = None
-        parsed_lon = None
-        if report_data.location:
-            try:
-                parts = [p.strip() for p in report_data.location.split(',')]
-                if len(parts) == 2:
-                    parsed_lat = float(parts[0])
-                    parsed_lon = float(parts[1])
-            except (ValueError, TypeError):
-                pass
-        
-        # Check destination preference (Officer vs Lawyer)
-        lawyer_id = None
-        report_status = "Submitted"
-        if user_id:
-            from app.services.user_service import UserService
-            creator_user = UserService.get_by_id(db, user_id)
-            if report_data.sendToLawyer:
-                if creator_user and creator_user.lawyerId:
-                    lawyer_id = creator_user.lawyerId
-                    report_status = "PendingLawyerReview"
-                else:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="You do not have a linked lawyer. Please link a lawyer in your profile or select 'Officer'."
-                    )
-            else:
-                # Direct to officer
-                report_status = "Submitted"
-                lawyer_id = None
+        report_in: ReportCreate,
+        current_user: User,
+        files: Optional[List[UploadFile]] = None,
+    ) -> Report:
+        building = db.query(Building).filter(Building.code == report_in.buildingId, Building.isActive == True).first()
+        if not building:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="المبنى المحدد غير موجود")
+
+        cat_val = report_in.categoryId.value if report_in.categoryId else "admin_complaints"
+        team_val = CATEGORY_TEAM.get(cat_val, "security")
+        report_id = f"rep-{uuid.uuid4()}"
 
         db_report = Report(
             reportId=report_id,
-            title=report_data.title,
-            descriptionText=report_data.descriptionText,
-            locationRaw=report_data.location,
-            latitude=parsed_lat,
-            longitude=parsed_lon,
-            categoryId=report_data.categoryId.value if report_data.categoryId else "other",
-            userId=user_id,
-            lawyerId=lawyer_id,
-            transcribedVoiceText=report_data.transcribedVoiceText,
-            status=report_status,
-            aiConfidence=None,
-            createdAt=report_data.createdAt if report_data.createdAt else utcnow(),
-            updatedAt=utcnow()
+            userId=current_user.userId,
+            buildingId=report_in.buildingId,
+            locationDetail=report_in.locationDetail,
+            title=report_in.title,
+            descriptionText=report_in.descriptionText,
+            locationRaw=report_in.location or "",
+            status="Submitted",
+            categoryId=cat_val,
+            priority=report_in.priority.value if report_in.priority else "normal",
+            team=team_val,
+            isAnonymous=bool(report_in.isAnonymous),
+            transcribedVoiceText=report_in.transcribedVoiceText,
         )
-        
         db.add(db_report)
-        db.flush()  # Insert report without committing transaction
-        
-        # --- 2. Initialize Blob Service ---
-        blob_service = BlobStorageService()
-        attachment_responses_data = []
-        uploaded_blobs = []  # Track uploaded blobs for rollback
-        
-        # --- 3. Process Each File ---
-        for file in files:
-            try:
-                # Read file content
-                file_bytes = await file.read()
-                
-                if len(file_bytes) == 0:
-                    raise Exception(f"File '{file.filename}' is empty")
-                
-                # Upload to Local Storage (organized by report folder)
-                blob_url = blob_service.upload_file(
-                    file_content=file_bytes,
-                    filename=file.filename or "unnamed",
-                    content_type=file.content_type or "application/octet-stream",
-                    subfolder=report_id
-                )
-                
-                if not blob_url:
-                    raise Exception(f"Failed to upload file to blob storage")
-                
-                uploaded_blobs.append(blob_url)  # Track for potential rollback
-                
-                # Generate temporary SAS download URL (expires in 1 hour)
-                download_url = blob_service.generate_download_url(blob_url)
-                
-                # Determine file type from MIME type
-                mime = file.content_type or "application/octet-stream"
-                if mime.startswith("image/"):
-                    file_type = FileType.IMAGE
-                elif mime.startswith("video/"):
-                    file_type = FileType.VIDEO
-                elif mime.startswith("audio/"):
-                    file_type = FileType.AUDIO
-                else:
-                    file_type = FileType.DOCUMENT
-                
-                # Create attachment record in database
-                new_attachment = Attachment(
-                    attachmentId=str(uuid.uuid4()),
+        db.flush()
+
+        if files:
+            for f in files[:5]:
+                if not f or not f.filename:
+                    continue
+                file_url = await BlobStorageService.upload_file(f, folder="reports")
+                ctype = (f.content_type or "").lower()
+                ftype = "video" if ctype.startswith("video/") else ("audio" if ctype.startswith("audio/") else "image")
+                att = Attachment(
+                    attachmentId=f"att-{uuid.uuid4()}",
                     reportId=report_id,
-                    blobStorageUri=blob_url,
-                    mimeType=mime,
-                    fileType=file_type.value,
-                    fileSizeBytes=len(file_bytes)
+                    fileUrl=file_url,
+                    fileType=ftype,
                 )
-                db.add(new_attachment)
-                
-                # Prepare attachment data for response
-                attachment_responses_data.append({
-                    "attachmentId": new_attachment.attachmentId,
-                    "reportId": report_id,
-                    "blobStorageUri": blob_url,
-                    "downloadUrl": download_url,
-                    "mimeType": mime,
-                    "fileType": file_type.value,
-                    "fileSizeBytes": len(file_bytes),
-                    "createdAt": utcnow()
-                })
-                
-            except Exception as e:
-                # Rollback: Delete uploaded blobs and rollback database transaction
-                db.rollback()
-                for blob_url in uploaded_blobs:
-                    blob_service.delete_file(blob_url)
-                
-                raise HTTPException(
-                    status_code=500,
-                    detail=f"Failed to process file '{file.filename}': {str(e)}"
-                )
-        
-        # --- 4. Commit Transaction and Return ---
-        try:
-            db.commit()
-            db.refresh(db_report)
-            
-            return ReportResponse(
-                reportId=db_report.reportId,
-                title=db_report.title,
-                descriptionText=db_report.descriptionText,
-                categoryId=db_report.categoryId,
-                status=db_report.status,
-                location=db_report.locationRaw,
-                latitude=db_report.latitude,
-                longitude=db_report.longitude,
-                aiConfidence=db_report.aiConfidence,
-                createdAt=db_report.createdAt,
-                updatedAt=db_report.updatedAt,
-                userId=db_report.userId,
-                transcribedVoiceText=db_report.transcribedVoiceText,
-                lawyerId=db_report.lawyerId,
-                lawyerSignature=db_report.lawyerSignature,
-                lawyerFeedback=db_report.lawyerFeedback,
-                isUrgentEscalation=db_report.isUrgentEscalation,
-                attachments=attachment_responses_data,
-                reportUrl=None  # Will be set by API endpoint
-            )
-        except Exception as e:
-            # Rollback on commit failure
-            db.rollback()
-            for blob_url in uploaded_blobs:
-                blob_service.delete_file(blob_url)
-            
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to create report: {str(e)}"
-            )
-    
-    @staticmethod
-    def get_report(db: Session, report_id: Optional[str] = None) -> Optional[ReportResponse]:
-        """
-        Get a single report by ID with attachments
-        
-        Args:
-            db: Database session
-            report_id: Unique report identifier
-        
-        Returns:
-            ReportResponse with all details and attachments, or None if not found
-        """
-        
-        if report_id:
-        # Query report with eager loading of attachments
-            report = db.query(Report).options(
-                selectinload(Report.attachments)
-            ).filter(Report.reportId == report_id).first()
-  
+                db.add(att)
 
-
-        if not report:
-            return None
-        
-        # Generate download URLs for all attachments
-        blob_service = BlobStorageService()
-        attachment_responses = []
-        
-        for att in report.attachments:
-            download_url = blob_service.generate_download_url(att.blobStorageUri)
-            print(download_url)
-            attachment_responses.append({
-                "attachmentId": att.attachmentId,
-                "reportId": att.reportId,
-                "blobStorageUri": att.blobStorageUri,
-                "downloadUrl": download_url,
-                "mimeType": att.mimeType,
-                "fileType": att.fileType,
-                "fileSizeBytes": att.fileSizeBytes,
-                "createdAt": utcnow()  # Manual timestamp (until DB migration)
-            })
-        
-        return ReportResponse(
-            reportId=report.reportId,
-            title=report.title,
-            descriptionText=report.descriptionText,
-            categoryId=report.categoryId,
-            status=report.status,
-            location=report.locationRaw,
-            latitude=report.latitude,
-            longitude=report.longitude,
-            aiConfidence=report.aiConfidence,
-            createdAt=report.createdAt,
-            updatedAt=report.updatedAt,
-            userId=report.userId,
-            transcribedVoiceText=report.transcribedVoiceText,
-            officerNote=report.officerNote,
-            lawyerId=report.lawyerId,
-            lawyerSignature=report.lawyerSignature,
-            lawyerFeedback=report.lawyerFeedback,
-            isUrgentEscalation=report.isUrgentEscalation,
-            attachments=attachment_responses
+        ReportService._record_history(
+            db,
+            report_id=report_id,
+            from_status=None,
+            to_status="Submitted",
+            changed_by_id=current_user.userId,
+            note="تم إرسال البلاغ",
         )
+
+        db.commit()
+        db.refresh(db_report)
+        return db_report
+
     @staticmethod
     def list_reports(
-        db: Session, 
-        skip: int = 0, 
-        limit: int = 10,
-        status: Optional[str] = None,
-        category: Optional[str] = None
-    ) -> ReportListResponse:
-        """
-        List reports with pagination and filtering
-        
-        Args:
-            db: Database session
-            skip: Number of records to skip (for pagination)
-            limit: Maximum number of records to return
-            status: Optional status filter
-            category: Optional category filter
-        
-        Returns:
-            ReportListResponse with paginated reports and metadata
-        """
-        
-        # Build query with eager loading
-        query = db.query(Report).options(selectinload(Report.attachments))
-        
-        # Apply filters
-        if status:
-            query = query.filter(Report.status == status)
-        else:
-            query = query.filter(Report.status != "PendingLawyerReview", Report.status != "ReturnedToCitizen")
-        if category:
-            query = query.filter(Report.categoryId == category)
-        
-        # Get total count before pagination
-        total = query.count()
-        
-        # Apply pagination and ordering
-        reports = query.order_by(Report.createdAt.desc()).all()
-        
-        # Generate download URLs for all attachments
-        blob_service = BlobStorageService()
-        report_responses = []
-        
-        for r in reports:
-            attachment_responses = []
-            for att in r.attachments:
-                download_url = blob_service.generate_download_url(att.blobStorageUri)
-                attachment_responses.append({
-                    "attachmentId": att.attachmentId,
-                    "reportId": att.reportId,
-                    "blobStorageUri": att.blobStorageUri,
-                    "downloadUrl": download_url,
-                    "mimeType": att.mimeType,
-                    "fileType": att.fileType,
-                    "fileSizeBytes": att.fileSizeBytes,
-                    "createdAt": utcnow()  # Manual timestamp
-                })
-            
-            report_responses.append(
-                ReportResponse(
-                    reportId=r.reportId,
-                    title=r.title,
-                    descriptionText=r.descriptionText,
-                    categoryId=r.categoryId,
-                    status=r.status,
-                    location=r.locationRaw,
-                    latitude=r.latitude,
-                    longitude=r.longitude,
-                    aiConfidence=r.aiConfidence,
-                    createdAt=r.createdAt,
-                    updatedAt=r.updatedAt,
-                    userId=r.userId,
-                    transcribedVoiceText=r.transcribedVoiceText,
-                    officerNote=r.officerNote,
-                    lawyerId=r.lawyerId,
-                    lawyerSignature=r.lawyerSignature,
-                    lawyerFeedback=r.lawyerFeedback,
-                    isUrgentEscalation=r.isUrgentEscalation,
-                    attachments=attachment_responses
-                )
-            )
-        
-        # Calculate pagination metadata
-        return ReportListResponse(
-            reports=report_responses,
-            total=total,
-            page=(skip // limit) + 1 if limit > 0 else 1,
-            pageSize=limit,
-            totalPages=(total + limit - 1) // limit if limit > 0 else 1
-        ) 
-    @staticmethod
-    def get_report_by_user(
-        db: Session, 
-        user_id: str,
-        skip: int = 0, 
-        limit: int = 10,
-        status: Optional[str] = None,
-        category: Optional[str] = None
-    ) -> ReportListResponse:
-        """
-        List reports with pagination and filtering
-        
-        Args:
-            db: Database session
-            skip: Number of records to skip (for pagination)
-            limit: Maximum number of records to return
-            status: Optional status filter
-            category: Optional category filter
-        
-        Returns:
-            ReportListResponse with paginated reports and metadata
-        """
-        
-        # Build query with eager loading
-        query = db.query(Report).options(selectinload(Report.attachments))
-        
-        # Apply filters
-        if status:
-            query = query.filter(Report.status == status)
-        if category:
-            query = query.filter(Report.categoryId == category)
-        if user_id:
-            query = query.filter(Report.userId == user_id)
-        
-        # Get total count before pagination
-        total = query.count()
-        
-        # Apply pagination and ordering
-        reports = query.order_by(Report.createdAt.desc()).offset(skip).limit(limit).all()
-        
-        # Generate download URLs for all attachments
-        blob_service = BlobStorageService()
-        report_responses = []
-        
-        for r in reports:
-            attachment_responses = []
-            for att in r.attachments:
-                download_url = blob_service.generate_download_url(att.blobStorageUri)
-                attachment_responses.append({
-                    "attachmentId": att.attachmentId,
-                    "reportId": att.reportId,
-                    "blobStorageUri": att.blobStorageUri,
-                    "downloadUrl": download_url,
-                    "mimeType": att.mimeType,
-                    "fileType": att.fileType,
-                    "fileSizeBytes": att.fileSizeBytes,
-                    "createdAt": utcnow()  # Manual timestamp
-                })
-            
-            report_responses.append(
-                ReportResponse(
-                    reportId=r.reportId,
-                    title=r.title,
-                    descriptionText=r.descriptionText,
-                    categoryId=r.categoryId,
-                    status=r.status,
-                    location=r.locationRaw,
-                    latitude=r.latitude,
-                    longitude=r.longitude,
-                    aiConfidence=r.aiConfidence,
-                    createdAt=r.createdAt,
-                    updatedAt=r.updatedAt,
-                    userId=r.userId,
-                    transcribedVoiceText=r.transcribedVoiceText,
-                    officerNote=r.officerNote,
-                    lawyerId=r.lawyerId,
-                    lawyerSignature=r.lawyerSignature,
-                    lawyerFeedback=r.lawyerFeedback,
-                    isUrgentEscalation=r.isUrgentEscalation,
-                    attachments=attachment_responses
-                )
-            )
-        
-        # Calculate pagination metadata
-        return ReportListResponse(
-            reports=report_responses,
-            total=total,
-            page=(skip // limit) + 1 if limit > 0 else 1,
-            pageSize=limit,
-            totalPages=(total + limit - 1) // limit if limit > 0 else 1
+        db: Session,
+        current_user: User,
+        skip: int = 0,
+        limit: int = 20,
+        status_filter: Optional[str] = None,
+        category_id: Optional[str] = None,
+        building_id: Optional[str] = None,
+        team: Optional[str] = None,
+        priority: Optional[str] = None,
+        assigned_to: Optional[str] = None,
+        unassigned: Optional[bool] = None,
+        overdue: Optional[bool] = None,
+        anonymous: Optional[bool] = None,
+        q: Optional[str] = None,
+    ) -> List[Report]:
+        query = db.query(Report).options(
+            joinedload(Report.attachments),
+            joinedload(Report.building),
+            joinedload(Report.user),
         )
-    
+
+        if current_user.role == "student":
+            query = query.filter(Report.userId == current_user.userId)
+        elif current_user.role == "security":
+            query = query.filter(Report.team == current_user.team)
+            if not current_user.isTeamSupervisor:
+                query = query.filter(
+                    or_(Report.assignedToId == None, Report.assignedToId == current_user.userId)
+                )
+        elif current_user.role == "admin":
+            if team:
+                query = query.filter(Report.team == team)
+
+        if status_filter:
+            query = query.filter(Report.status == status_filter)
+        if category_id:
+            query = query.filter(Report.categoryId == category_id)
+        if building_id:
+            query = query.filter(Report.buildingId == building_id)
+        if priority:
+            query = query.filter(Report.priority == priority)
+        if assigned_to:
+            query = query.filter(Report.assignedToId == assigned_to)
+        if unassigned is True:
+            query = query.filter(Report.assignedToId == None)
+        if anonymous is not None:
+            query = query.filter(Report.isAnonymous == anonymous)
+        if overdue is True:
+            cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(hours=48)
+            query = query.filter(
+                Report.status.notin_(["Resolved", "Rejected"]),
+                Report.createdAt <= cutoff,
+            )
+        if q:
+            like_q = f"%{q.strip()}%"
+            query = query.filter(or_(Report.title.ilike(like_q), Report.descriptionText.ilike(like_q)))
+
+        return query.order_by(Report.createdAt.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_report(db: Session, report_id: str, current_user: User) -> Report:
+        report = (
+            db.query(Report)
+            .options(
+                joinedload(Report.attachments),
+                joinedload(Report.building),
+                joinedload(Report.user),
+            )
+            .filter(Report.reportId == report_id)
+            .first()
+        )
+        if not report:
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+        ReportService._check_view_access(report, current_user)
+        return report
+
+    @staticmethod
+    def delete_report(db: Session, report_id: str, current_user: User) -> None:
+        report = db.query(Report).filter(Report.reportId == report_id).first()
+        if not report:
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+        if current_user.role != "admin":
+            if report.userId != current_user.userId or report.status != "Submitted":
+                raise HTTPException(status_code=403, detail="لا يمكن حذف البلاغ بعد بدء التعامل معه")
+        db.delete(report)
+        db.commit()
+
     @staticmethod
     def update_report_status(
         db: Session,
         report_id: str,
-        status_update: ReportStatusUpdate
-    ) -> Optional[ReportResponse]:
-        """
-        Update the status of a report
-        
-        Args:
-            db: Database session
-            report_id: Unique report identifier
-            status_update: New status and optional notes
-        
-        Returns:
-            Updated ReportResponse, or None if report not found
-        
-        Raises:
-            HTTPException: If database operation fails
-        """
-        
-        # Query report with attachments
-        report = db.query(Report).options(
-            selectinload(Report.attachments)
-        ).filter(Report.reportId == report_id).first()
-        
+        status_in: ReportStatusUpdate,
+        current_user: User,
+    ) -> Report:
+        if current_user.role not in ("security", "admin"):
+            raise HTTPException(status_code=403, detail="غير مصرح بتغيير حالة البلاغ")
+
+        report = db.query(Report).filter(Report.reportId == report_id).first()
         if not report:
-            return None
-        
-        # Update status and timestamp
-        report.status = status_update.status.value
-        
-        note_val = None
-        for key in ['officerNote', 'officer_note', 'notes']:
-            val = getattr(status_update, key, None)
-            if val is not None:
-                note_val = val
-                break
-                
-        print(f"[DEBUG update_report_status] Resolved note_val to update: {repr(note_val)}")
-        if note_val is not None:
-            report.officerNote = note_val
-            
-        report.updatedAt = utcnow()
-        
-        try:
-            db.commit()
-            db.refresh(report)
-            
-            # Return updated report with attachments
-            return ReportService.get_report(db, report_id)
-        except Exception as e:
-            db.rollback()
-            raise HTTPException(
-                status_code=500, 
-                detail=f"Failed to update report status: {str(e)}"
-            )
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+
+        if current_user.role == "security" and report.team != current_user.team:
+            raise HTTPException(status_code=403, detail="البلاغ تابع لفريق آخر")
+
+        old_status = report.status
+        new_status = status_in.status.value
+        if new_status != old_status:
+            allowed = ALLOWED_TRANSITIONS.get(old_status, set())
+            if new_status not in allowed:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"لا يمكن تحويل الحالة من {STATUS_LABELS_AR.get(old_status, old_status)} إلى {STATUS_LABELS_AR.get(new_status, new_status)}",
+                )
+            report.status = new_status
+
+        if status_in.priority is not None:
+            report.priority = status_in.priority.value
+        if status_in.assignedToId is not None:
+            report.assignedToId = status_in.assignedToId
+
+        note = status_in.resolved_note()
+        if note is not None:
+            report.securityNote = note
+
+        ReportService._record_history(
+            db,
+            report_id=report.reportId,
+            from_status=old_status,
+            to_status=new_status,
+            changed_by_id=current_user.userId,
+            note=note,
+        )
+        db.commit()
+        db.refresh(report)
+
+        if report.userId:
+            reporter = db.query(User).filter(User.userId == report.userId).first()
+            if reporter:
+                status_ar = STATUS_LABELS_AR.get(new_status, new_status)
+                NotificationService.send_notification_to_user(
+                    reporter,
+                    title="تحديث حالة البلاغ",
+                    body=f"تم تحديث حالة بلاغك '{report.title}' إلى: {status_ar}",
+                    data={"type": "status_update", "reportId": report.reportId},
+                    db=db,
+                )
+
+        return report
 
     @staticmethod
-    async def update_report_by_user(
+    def update_report_by_user(
         db: Session,
         report_id: str,
-        user_id: str,
-        title: Optional[str] = None,
-        descriptionText: Optional[str] = None,
-        location: Optional[str] = None,
-        categoryId: Optional[str] = None,
-        files: Optional[List[UploadFile]] = None
-    ) -> ReportResponse:
-        """
-        Allow citizen owner to update report content after lawyer return or officer rejection.
-        """
-        report = db.query(Report).options(
-            selectinload(Report.attachments)
-        ).filter(Report.reportId == report_id).first()
-
+        update_in: ReportUpdate,
+        current_user: User,
+    ) -> Report:
+        report = db.query(Report).filter(Report.reportId == report_id).first()
         if not report:
-            raise HTTPException(status_code=404, detail="Report not found")
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+        if report.userId != current_user.userId:
+            raise HTTPException(status_code=403, detail="غير مصرح")
+        if report.status not in ("ReturnedToReporter", "Submitted"):
+            raise HTTPException(status_code=400, detail="لا يمكن تعديل البلاغ في هذه الحالة")
 
-        if report.userId != user_id:
-            raise HTTPException(status_code=403, detail="Not authorized to edit this report")
+        if update_in.title is not None:
+            report.title = update_in.title
+        if update_in.descriptionText is not None:
+            report.descriptionText = update_in.descriptionText
+        if update_in.locationDetail is not None:
+            report.locationDetail = update_in.locationDetail
+        if update_in.buildingId is not None:
+            report.buildingId = update_in.buildingId
 
-        if report.status not in ["ReturnedToCitizen", "Rejected", "Submitted"]:
-            raise HTTPException(
-                status_code=400,
-                detail="Report can only be edited when returned by lawyer or rejected by officer."
-            )
-
-        if title:
-            report.title = title
-        if descriptionText:
-            report.descriptionText = descriptionText
-        if location:
-            report.locationRaw = location
-            try:
-                parts = [p.strip() for p in location.split(',')]
-                if len(parts) == 2:
-                    report.latitude = float(parts[0])
-                    report.longitude = float(parts[1])
-            except (ValueError, TypeError):
-                pass
-        if categoryId:
-            report.categoryId = categoryId.value if hasattr(categoryId, 'value') else str(categoryId)
-
-        if files:
-            blob_service = BlobStorageService()
-            for file_entry in files:
-                if file_entry.filename:
-                    storage_uri, mime_type, file_type = await blob_service.upload_file(file_entry, report_id)
-                    attachment = Attachment(
-                        attachmentId=f"att-{uuid.uuid4()}",
-                        reportId=report_id,
-                        blobStorageUri=storage_uri,
-                        mimeType=mime_type,
-                        fileType=file_type,
-                        fileSizeBytes=file_entry.size or 0,
-                        createdAt=utcnow()
-                    )
-                    db.add(attachment)
-
-        # Transition status back for re-review
-        if report.lawyerId or report.status == "ReturnedToCitizen":
-            report.status = "PendingLawyerReview"
-        else:
+        if report.status == "ReturnedToReporter":
+            old_status = report.status
             report.status = "Submitted"
+            ReportService._record_history(
+                db,
+                report_id=report.reportId,
+                from_status=old_status,
+                to_status="Submitted",
+                changed_by_id=current_user.userId,
+                note="تم تعديل البلاغ وإعادة إرساله",
+            )
 
-        report.updatedAt = utcnow()
-
-        try:
-            db.commit()
-            db.refresh(report)
-            return ReportService.get_report(db, report_id)
-        except Exception as e:
-            db.rollback()
-            raise HTTPException(status_code=500, detail=f"Failed to update report: {str(e)}")
+        db.commit()
+        db.refresh(report)
+        return report
 
     @staticmethod
-    def delete_report(db: Session, report_id: str) -> bool:
-        """
-        Delete a report and all its attachments
-        
-        This will:
-        1. Delete all files from Azure Blob Storage
-        2. Delete attachment records from database
-        3. Delete report record from database
-        
-        Args:
-            db: Database session
-            report_id: Unique report identifier
-        
-        Returns:
-            True if successful, False if report not found
-        
-        Raises:
-            HTTPException: If deletion fails
-        """
-        
-        # Query report with attachments
-        report = db.query(Report).options(
-            selectinload(Report.attachments)
-        ).filter(Report.reportId == report_id).first()
-        
+    def assign_report(
+        db: Session,
+        report_id: str,
+        assigned_to_id: str,
+        priority: Optional[str],
+        current_user: User,
+    ) -> Report:
+        if current_user.role not in ("security", "admin"):
+            raise HTTPException(status_code=403, detail="غير مصرح")
+
+        report = db.query(Report).filter(Report.reportId == report_id).first()
         if not report:
-            return False
-        
-        try:
-            # Delete all files from blob storage
-            blob_service = BlobStorageService()
-            for attachment in report.attachments:
-                blob_service.delete_file(attachment.blobStorageUri)
-            
-            # Delete report (cascade will delete attachments from DB)
-            db.delete(report)
-            db.commit()
-            
-            return True
-        except Exception as e:
-            db.rollback()
-            raise HTTPException(
-                status_code=500, 
-                detail=f"Failed to delete report: {str(e)}"
-            )
-    
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+
+        target_user = db.query(User).filter(User.userId == assigned_to_id).first()
+        if not target_user or target_user.role not in ("security", "admin"):
+            raise HTTPException(status_code=404, detail="عضو الفريق غير موجود")
+
+        if current_user.role == "security":
+            if report.team != current_user.team:
+                raise HTTPException(status_code=403, detail="البلاغ تابع لفريق آخر")
+            if not current_user.isTeamSupervisor:
+                if assigned_to_id != current_user.userId or report.assignedToId is not None:
+                    raise HTTPException(status_code=403, detail="يمكنك فقط تعيين البلاغات غير المسندة لنفسك")
+            if target_user.team != report.team:
+                raise HTTPException(status_code=400, detail="الفرد مش في نفس الفريق")
+        else:
+            if target_user.role == "security" and target_user.team != report.team:
+                raise HTTPException(status_code=400, detail="الفرد مش في نفس الفريق")
+
+        old_status = report.status
+        report.assignedToId = assigned_to_id
+        if priority:
+            report.priority = priority
+        if report.status in ("Submitted", "UnderReview"):
+            report.status = "Assigned"
+
+        ReportService._record_history(
+            db,
+            report_id=report.reportId,
+            from_status=old_status,
+            to_status=report.status,
+            changed_by_id=current_user.userId,
+            note=f"تم إسناد البلاغ إلى {target_user.email or target_user.userId}",
+        )
+        db.commit()
+        db.refresh(report)
+        return report
+
     @staticmethod
-    def get_nearby_reports(
-        db: Session, 
-        user_id: str,
-        latitude: Optional[float] = None,
-        longitude: Optional[float] = None,
-        skip: int = 0, 
-        limit: int = 20,
-        radius_deg: float = 0.1
-    ) -> ReportListResponse:
-        from sqlalchemy import or_
-        from app.models.service_area import OfficerServiceArea
-        
-        lat = latitude
-        lon = longitude
-        
-        if lat is None or lon is None:
-            now = utcnow()
-            # Find active service area
-            active_area = db.query(OfficerServiceArea).filter(
-                OfficerServiceArea.userId == user_id,
-                OfficerServiceArea.startDate <= now,
-                or_(OfficerServiceArea.endDate == None, OfficerServiceArea.endDate >= now)
-            ).first()
-            
-            if not active_area:
-                raise HTTPException(
-                    status_code=404,
-                    detail="No active service area found for this officer and no coordinates provided."
-                )
-                
-            lat = active_area.latitude
-            lon = active_area.longitude
-        
-        # Build query with eager loading
-        query = db.query(Report).options(selectinload(Report.attachments))
-        
-        # Apply bounding box filter
-        query = query.filter(
-            Report.latitude >= lat - radius_deg,
-            Report.latitude <= lat + radius_deg,
-            Report.longitude >= lon - radius_deg,
-            Report.longitude <= lon + radius_deg
+    def change_report_team(
+        db: Session,
+        report_id: str,
+        new_team: str,
+        current_user: User,
+    ) -> Report:
+        if new_team not in SECURITY_TEAMS:
+            raise HTTPException(status_code=400, detail="فريق غير صالح")
+
+        report = db.query(Report).filter(Report.reportId == report_id).first()
+        if not report:
+            raise HTTPException(status_code=404, detail="البلاغ غير موجود")
+
+        if current_user.role == "security":
+            if not current_user.isTeamSupervisor or report.team != current_user.team:
+                raise HTTPException(status_code=403, detail="فقط مشرف الفريق أو الإدارة يمكنه إعادة التوجيه")
+        elif current_user.role != "admin":
+            raise HTTPException(status_code=403, detail="غير مصرح")
+
+        old_team = report.team
+        report.team = new_team
+        report.assignedToId = None
+
+        ReportService._record_history(
+            db,
+            report_id=report.reportId,
+            from_status=report.status,
+            to_status=report.status,
+            changed_by_id=current_user.userId,
+            note=f"تم إعادة توجيه البلاغ من {TEAM_LABELS_AR.get(old_team, old_team)} إلى {TEAM_LABELS_AR.get(new_team, new_team)}",
         )
-        
-        # Exclude lawyer review / returned reports from officer view
-        query = query.filter(
-            Report.status != "PendingLawyerReview",
-            Report.status != "ReturnedToCitizen"
-        )
-        
-        # Get total count before pagination
-        total = query.count()
-        
-        # Apply pagination and ordering
-        reports = query.order_by(Report.createdAt.desc()).offset(skip).limit(limit).all()
-        
-        # Generate download URLs for all attachments
-        blob_service = BlobStorageService()
-        report_responses = []
-        
-        for r in reports:
-            attachment_responses = []
-            for att in r.attachments:
-                download_url = blob_service.generate_download_url(att.blobStorageUri)
-                attachment_responses.append({
-                    "attachmentId": att.attachmentId,
-                    "reportId": att.reportId,
-                    "blobStorageUri": att.blobStorageUri,
-                    "downloadUrl": download_url,
-                    "mimeType": att.mimeType,
-                    "fileType": att.fileType,
-                    "fileSizeBytes": att.fileSizeBytes,
-                    "createdAt": utcnow()
-                })
-            
-            report_responses.append(
-                ReportResponse(
-                    reportId=r.reportId,
-                    title=r.title,
-                    descriptionText=r.descriptionText,
-                    categoryId=r.categoryId,
-                    status=r.status,
-                    location=r.locationRaw,
-                    aiConfidence=r.aiConfidence,
-                    createdAt=r.createdAt,
-                    updatedAt=r.updatedAt,
-                    userId=r.userId,
-                    transcribedVoiceText=r.transcribedVoiceText,
-                    officerNote=getattr(r, 'officerNote', None),
-                    lawyerId=r.lawyerId,
-                    lawyerSignature=r.lawyerSignature,
-                    lawyerFeedback=r.lawyerFeedback,
-                    isUrgentEscalation=r.isUrgentEscalation,
-                    attachments=attachment_responses
-                )
-            )
-        
-        return ReportListResponse(
-            reports=report_responses,
-            total=total,
-            page=(skip // limit) + 1 if limit > 0 else 1,
-            pageSize=limit,
-            totalPages=(total + limit - 1) // limit if limit > 0 else 1
-        )
-        
-    @staticmethod
-    def get_report_statistics(db: Session) -> dict:
-        """
-        Get statistics about reports
-        
-        Args:
-            db: Database session
-        
-        Returns:
-            Dictionary with report statistics
-        """
-        from sqlalchemy import func
-        
-        total_reports = db.query(func.count(Report.reportId)).scalar()
-        
-        # Count by status
-        status_counts = db.query(
-            Report.status,
-            func.count(Report.reportId)
-        ).group_by(Report.status).all()
-        
-        # Count by category
-        category_counts = db.query(
-            Report.categoryId,
-            func.count(Report.reportId)
-        ).group_by(Report.categoryId).all()
-        
-        return {
-            "total_reports": total_reports,
-            "by_status": {status: count for status, count in status_counts},
-            "by_category": {category: count for category, count in category_counts}
-        }
+        db.commit()
+        db.refresh(report)
+        return report

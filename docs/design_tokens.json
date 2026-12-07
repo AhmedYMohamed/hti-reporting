@@ -1,0 +1,60 @@
+{
+  "meta": {"name":"HTI Reports Design System","direction":"Orbit Night","rtl":true,"locale":"ar-EG","source":"HTI institute brand palette (reference, not copy)"},
+  "color": {
+    "navy900":"#181D38","indigo700":"#2B296A","blue600":"#1371B8","turquoise500":"#06BBCC","yellow":"#FFF200","beige":"#EAE4D6",
+    "bg":"#F3F5FA","surface":"#FFFFFF","line":"#E6EAF1","text":"#181D38","textSecondary":"#6F7690","textDisabled":"#9AA1B5",
+    "success":"#12A150","warning":"#F5A524","danger":"#E5484D",
+    "gradient":{"hero":["#181D38","#2B296A"],"primary":["#06BBCC","#1371B8"],"heroAngleDeg":160,"primaryAngleDeg":135},
+    "status":{
+      "new":{"bg":"#E3F0FA","fg":"#0F5E96","dot":"#1371B8"},
+      "review":{"bg":"#FFF7C2","fg":"#7A6D00","dot":"#F5A524"},
+      "inProgress":{"bg":"#DDF6F9","fg":"#047A86","dot":"#06BBCC"},
+      "resolved":{"bg":"#DDF5E7","fg":"#0C7A3B","dot":"#12A150"},
+      "rejected":{"bg":"#FDE5E6","fg":"#B3282D","dot":"#E5484D"}
+    },
+    "priority":{"urgent":"#E5484D","medium":"#F5A524","normal":"#06BBCC"}
+  },
+  "typography": {
+    "fontFamily":{"primary":"Noto Kufi Arabic","fallback":["Noto Sans Arabic","sans-serif"],"numerals":"arabic-indic (use intl ar-EG)"},
+    "scale":{
+      "display":{"size":24,"weight":700,"lineHeight":1.3},
+      "title":{"size":20,"weight":700,"lineHeight":1.35},
+      "heading":{"size":17,"weight":700,"lineHeight":1.4},
+      "body":{"size":14,"weight":500,"lineHeight":1.8},
+      "bodySmall":{"size":13,"weight":500,"lineHeight":1.8},
+      "label":{"size":12.5,"weight":600,"lineHeight":1.4},
+      "caption":{"size":11,"weight":500,"lineHeight":1.4},
+      "button":{"size":15,"weight":700,"lineHeight":1.2},
+      "stat":{"size":26,"weight":700,"lineHeight":1.1}
+    }
+  },
+  "spacing": {"base":4,"scale":[4,8,12,16,20,24,32,40],"screenPaddingX":20,"cardPadding":14,"listGap":10,"sectionGap":16},
+  "radius": {"chip":18,"icon":14,"field":16,"button":16,"card":20,"cardLarge":22,"cta":24,"hero":32,"sheet":28,"pill":999},
+  "elevation": {
+    "card":{"y":0,"blur":0,"border":"1px #E6EAF1"},
+    "floating":{"y":10,"blur":30,"color":"rgba(0,0,0,0.12)"},
+    "login":{"y":16,"blur":40,"color":"rgba(24,29,56,0.14)"},
+    "primaryButton":{"y":10,"blur":22,"color":"rgba(19,113,184,0.30)"},
+    "fab":{"y":10,"blur":20,"color":"rgba(19,113,184,0.40)"}
+  },
+  "size": {"buttonHeight":52,"ctaHeight":78,"fieldHeight":54,"chipHeight":36,"iconBox":42,"avatar":44,"bottomNav":84,"fab":56,"appBar":100,"touchTargetMin":44,"icon":24,"iconStroke":1.8},
+  "components": {
+    "button": {
+      "primary":{"default":{"bg":"gradient.primary","fg":"#fff"},"pressed":{"scale":0.97,"brightness":0.92},"disabled":{"bg":"#D5DAE6","fg":"#9AA1B5","shadow":"none"},"loading":{"content":"inline progress bar inside button, no spinner"}},
+      "secondary":{"default":{"bg":"#fff","border":"1.5px #1371B8","fg":"#1371B8"},"pressed":{"bg":"#E3F0FA"},"disabled":{"border":"#D5DAE6","fg":"#9AA1B5"}}
+    },
+    "field": {
+      "default":{"bg":"#fff","border":"1.5px #E6EAF1","fg":"#6F7690"},
+      "focused":{"border":"#1371B8","ring":"0 0 0 4px rgba(19,113,184,0.12)","fg":"#181D38"},
+      "error":{"border":"#E5484D","ring":"0 0 0 4px rgba(229,72,77,0.12)","helper":"#E5484D"},
+      "disabled":{"bg":"#F3F5FA","fg":"#9AA1B5"}
+    },
+    "chip":{"default":{"bg":"#fff","border":"#E6EAF1","fg":"#6F7690"},"selected":{"bg":"#181D38","fg":"#fff"}},
+    "bottomNav":{"active":"#1371B8","inactive":"#6F7690","fabGradient":"gradient.primary","fabBorder":"4px #F3F5FA"}
+  },
+  "motion": {
+    "duration":{"instant":90,"fast":160,"base":240,"slow":380,"hero":600,"ambientOrbit":24000},
+    "easing":{"standard":[0.2,0,0,1],"emphasized":[0.05,0.7,0.1,1],"exit":[0.3,0,0.8,0.15],"linear":[0,0,1,1]},
+    "stagger":40
+  }
+}

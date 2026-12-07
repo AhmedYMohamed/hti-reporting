@@ -73,7 +73,7 @@ def export_analytics_csv(
             iter([stream.getvalue()]),
             media_type="text/csv",
             headers={
-                "Content-Disposition": "attachment; filename=moi_analytics_export.csv"
+                "Content-Disposition": "attachment; filename=hti_analytics_export.csv"
             }
         )
     except Exception as e:

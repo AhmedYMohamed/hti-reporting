@@ -7,7 +7,11 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 class Settings(BaseSettings):
-    APP_NAME: str = "MoI Digital Reporting System"
+    APP_NAME: str = "HTI Campus Reporting System"
+    UNIVERSITY_NAME_AR: str = "المعهد العالي التكنولوجي بالعاشر من رمضان"
+    UNIVERSITY_NAME_EN: str = "Higher Technological Institute, 10th of Ramadan"
+    UNIVERSITY_SHORT: str = "HTI"
+    DEFAULT_INSTITUTION: str = "HTI"
     API_VERSION: str = "v1"
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
     DEBUG: bool = os.getenv("DEBUG", "false").lower() == "true"
@@ -51,6 +55,10 @@ class Settings(BaseSettings):
     AZURE_OPENAI_ENDPOINT: Optional[str] = None
     AZURE_OPENAI_KEY: Optional[str] = None
     AZURE_OPENAI_DEPLOYMENT: Optional[str] = None
+    MUNSIT_API_KEY: Optional[str] = os.getenv("MUNSIT_API_KEY")
+    MUNSIT_URL: str = os.getenv("MUNSIT_URL", "https://api.cntxt.tools/audio/transcribe")
+    OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
+    OLLAMA_MODEL: str = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     
     # =========================================================
     # ⚙️ Static Config
@@ -105,7 +113,8 @@ def get_settings() -> Settings:
                 "secret-key": "SECRET_KEY",
                 "azure-openai-endpoint": "AZURE_OPENAI_ENDPOINT",
                 "azure-openai-key": "AZURE_OPENAI_KEY",
-                "azure-openai-deployment": "AZURE_OPENAI_DEPLOYMENT"
+                "azure-openai-deployment": "AZURE_OPENAI_DEPLOYMENT",
+                "munsit-api-key": "MUNSIT_API_KEY",
             }
             
             for secret_name, setting_name in secret_mapping.items():

@@ -1,6 +1,6 @@
-# MoI Digital Reporting System
+# HTI Campus Reporting System (نظام بلاغات المعهد العالي التكنولوجي)
 
-> A Secure, AI-Enabled Citizen Incident Reporting Platform for the Ministry of Interior
+> A Secure, AI-Enabled Campus Incident Reporting Platform for the Higher Technological Institute (HTI), 10th of Ramadan City
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.109.0-009688.svg)](https://fastapi.tiangolo.com)
@@ -33,16 +33,16 @@
 
 ## 🎯 Overview
 
-The **MoI Digital Reporting System** is a modern, secure, and cloud-native platform that empowers citizens to report incidents, consult legal AI advisors, link private lawyers for legal review, and enables law enforcement officers to track and manage reports. Built with high-security standards and cutting-edge artificial intelligence, the platform features:
+The **HTI Campus Reporting System** is a modern, secure, and cloud-native platform that empowers students to report campus incidents, consult the AI Institute Regulations Assistant, and enables university security, maintenance, cleaning, and medical teams to track and resolve reports. Built with high-security standards and artificial intelligence, the platform features:
 
 - **Dual Database Strategy** - Separate transactional (OLTP) database for high-concurrency writes/reads and analytical (OLAP) star schema database for reporting.
-- **Lawyer & Advocate Portal** - Citizens can link a primary lawyer via Syndicate/Bar ID, routing reports for pre-filing legal review, digital signatures, or urgent legal escalation.
-- **AI Legal Advisor Chatbot** - Integrated RAG (Retrieval-Augmented Generation) pipeline querying authoritative Egyptian law books using FAISS vector indexing to answer citizen legal questions.
-- **Secure Hashed National ID Authentication** - Citizens register and authenticate using their National ID, which is hashed deterministically (`SHA-256`) to ensure privacy while allowing indexed database lookup.
-- **Egyptian Arabic Voice Reporting** - AI-powered voice description transcription using an OpenAI Whisper "turbo" model optimized with custom prompts for Egyptian Arabic speech.
-- **High-Accuracy Geolocation Services** - Automated high-accuracy GPS capture (`desiredAccuracy: LocationAccuracy.best`) and server-side cached reverse geocoding.
-- **Multimedia Evidence Attachments** - Support for photo and video uploads with rigid format enforcement (media files only) and inline playback.
-- **Real-Time Status & Case Management** - Seamless status tracking across Citizen, Lawyer, Officer, and Admin dashboards.
+- **Team-Based Routing** - Reports are automatically routed to the responsible campus team (`security`, `maintenance`, `cleaning`, `medical`) based on the incident category.
+- **AI Regulations Assistant** - Integrated RAG (Retrieval-Augmented Generation) pipeline querying HTI regulations and code of conduct using FAISS vector indexing to answer student questions.
+- **Secure Hashed University ID Authentication** - Students register with their University ID (`SHA-256` hashed) and university ID card verification, approved by administration/security.
+- **Egyptian Arabic Voice Reporting** - AI-powered voice description transcription optimized for Egyptian Arabic speech.
+- **Building & Geolocation Services** - Campus building selection (10 HTI buildings) with optional GPS capture.
+- **Multimedia Evidence Attachments** - Support for photo and video uploads with inline playback.
+- **Real-Time Status & Case Management** - Seamless status tracking across Student, Security Team, and Admin dashboards.
 
 ---
 

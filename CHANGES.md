@@ -14,3 +14,4 @@
 | المرحلة 4 | `RAG_pipeline/Regulations/`, `RAG_pipeline/rebuild_index.py`, `RAG_pipeline/Generation/llm.py`, `.gitignore` | إزالة كتب القانون المصري وfaiss_index، إضافة مجلد Regulations، والموديل qwen2.5:7b. الكوربس محتاج ملفات لائحة | - | - |
 | المرحلة 5 | `moi_reporting_app/lib/theme/app_tokens.dart`, `moi_reporting_app/lib/theme/app_theme.dart` | إنشاء التوكنز والثيم (مدار ليلي) وإزالة `app_colors.dart` | - | - |
 | المرحلة 6 | `moi_reporting_app/pubspec.yaml`, `moi_reporting_app/lib/core/constants/*`, `moi_reporting_app/lib/services/*` | إزالة Firebase/FCM، إضافة ثوابت المباني والخيارات، وتحديث الخدمات | - | - |
+| المرحلة 7-8 | `moi_reporting_app/lib/screens/*`, `moi_reporting_app/lib/widgets/skeleton_box.dart` | إزالة شاشات المحامي، إعادة تسمية شاشات الأمن والمساعد، إضافة شاشة انتظار التفعيل وSkeletonBox | - | - |

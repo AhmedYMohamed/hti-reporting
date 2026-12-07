@@ -11,10 +11,11 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
+from sqlalchemy import inspect
 import logging
 
 from app.core.config import get_settings
-from app.core.database import test_database_connections, engine_ops
+from app.core.database import test_database_connections, engine_ops, engine_analytics
 from app.api.v1 import reports, admin, users, auth, voice, security, assistant, notifications, buildings
 from app.api.v1.assistant import warmup_rag_pipeline
 
@@ -29,220 +30,72 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
+# الجداول اللي لازم تكون موجودة. لو واحد ناقص، السيرفر بيفشل بسرعة
+# بدل ما يشتغل ويطلع أخطاء غامضة وقت أول request.
+REQUIRED_OPS_TABLES = (
+    ("dbo", "Building"),
+    ("dbo", "User"),
+    ("dbo", "Report"),
+    ("dbo", "Attachment"),
+    ("dbo", "ReportMessage"),
+    ("dbo", "ReportStatusHistory"),
+    ("dbo", "Notification"),
+)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Handle application startup and shutdown events"""
     logger.info(f"Starting {settings.APP_NAME} in {settings.ENVIRONMENT} environment")
-    
+
     try:
+        # 1) الاتصال بقواعد البيانات
         test_database_connections()
         logger.info("✓ All database connections verified")
-        
-        # Ensure all tables exist before running column migrations
-        from app.core.database import BaseOps, BaseAnalytics, engine_analytics
-        from sqlalchemy import text
-        import app.models  # noqa: F401
-        BaseOps.metadata.create_all(bind=engine_ops)
+
+        # 2) الـ schema ملك سكربت SQL — مش التطبيق.
+        #    مفيش create_all ولا migrations هنا (عشان الـ workers مايتخانقوش
+        #    على نفس الجداول، وعشان مفيش DDL بيحصل وقت التشغيل).
+        import app.models  # noqa: F401  (تسجيل الـ mappers)
+
+        ops_inspector = inspect(engine_ops)
+        missing = [
+            f"{schema}.{table}"
+            for schema, table in REQUIRED_OPS_TABLES
+            if not ops_inspector.has_table(table, schema=schema)
+        ]
+        if missing:
+            raise RuntimeError(
+                "Database schema is not ready. Missing tables: "
+                + ", ".join(missing)
+                + ". Run database/scripts/hti_schema_ops.sql against the operations "
+                  "database first (see DEPLOY.md)."
+            )
+        logger.info(f"✓ Schema verified ({len(REQUIRED_OPS_TABLES)} tables)")
+
+        # 3) التحليلات اختيارية: لو مش موجودة بنحذّر بس ومش بنفشل
         if engine_analytics is not None:
-            # SQL Server does NOT auto-create schemas — create hot/cold before create_all
-            with engine_analytics.connect() as conn:
-                conn.execute(text("IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = 'hot') EXEC('CREATE SCHEMA hot')"))
-                conn.execute(text("IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = 'cold') EXEC('CREATE SCHEMA cold')"))
-                conn.commit()
-            BaseAnalytics.metadata.create_all(bind=engine_analytics)
-        
-        # Auto-apply schema migrations
-        with engine_ops.connect() as conn:
-            # Add hashedNationalId to User
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'hashedNationalId')
-            BEGIN ALTER TABLE dbo.[User] ADD [hashedNationalId] NVARCHAR(256) NULL; END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'IX_User_HashedNationalId')
-            BEGIN CREATE UNIQUE NONCLUSTERED INDEX [IX_User_HashedNationalId] ON dbo.[User] ([hashedNationalId]) WHERE [hashedNationalId] IS NOT NULL; END
-            """))
-            # Drop legacy unfiltered unique indexes on nullable User columns (SQL Server only allows 1 NULL in unfiltered unique indexes)
-            conn.execute(text("""
-            IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'ix_dbo_User_hashedNationalId')
-            BEGIN DROP INDEX [ix_dbo_User_hashedNationalId] ON dbo.[User]; END
-            IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'ix_dbo_User_syndicateId')
-            BEGIN DROP INDEX [ix_dbo_User_syndicateId] ON dbo.[User]; END
-            IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'ix_dbo_User_lawyerQrCode')
-            BEGIN DROP INDEX [ix_dbo_User_lawyerQrCode] ON dbo.[User]; END
-            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'IX_User_SyndicateId')
-            BEGIN CREATE UNIQUE NONCLUSTERED INDEX [IX_User_SyndicateId] ON dbo.[User] ([syndicateId]) WHERE [syndicateId] IS NOT NULL; END
-            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'IX_User_LawyerQrCode')
-            BEGIN CREATE UNIQUE NONCLUSTERED INDEX [IX_User_LawyerQrCode] ON dbo.[User] ([lawyerQrCode]) WHERE [lawyerQrCode] IS NOT NULL; END
-            """))
-            # Add missing Report columns
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'latitude')
-            BEGIN ALTER TABLE dbo.[Report] ADD [latitude] FLOAT NULL; END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'longitude')
-            BEGIN ALTER TABLE dbo.[Report] ADD [longitude] FLOAT NULL; END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'officerNote')
-            BEGIN ALTER TABLE dbo.[Report] ADD [officerNote] NVARCHAR(MAX) NULL; END
-            """))
-            
-            # Add lawyer columns to User
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'lawyerId')
-            BEGIN
-                ALTER TABLE dbo.[User] ADD [lawyerId] NVARCHAR(450) NULL;
-                ALTER TABLE dbo.[User] ADD CONSTRAINT FK_User_Lawyer FOREIGN KEY (lawyerId) REFERENCES dbo.[User](userId) ON DELETE SET NULL;
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'syndicateId')
-            BEGIN
-                ALTER TABLE dbo.[User] ADD [syndicateId] NVARCHAR(100) NULL;
-                ALTER TABLE dbo.[User] ADD CONSTRAINT UC_User_Syndicate UNIQUE (syndicateId);
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'digitalSignatureUrl')
-            BEGIN
-                ALTER TABLE dbo.[User] ADD [digitalSignatureUrl] NVARCHAR(2048) NULL;
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'lawyerQrCode')
-            BEGIN
-                ALTER TABLE dbo.[User] ADD [lawyerQrCode] NVARCHAR(256) NULL;
-                ALTER TABLE dbo.[User] ADD CONSTRAINT UC_User_QrCode UNIQUE (lawyerQrCode);
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[User]') AND name = N'fcmToken')
-            BEGIN
-                ALTER TABLE dbo.[User] ADD [fcmToken] NVARCHAR(500) NULL;
-            END
-            """))
+            try:
+                if not inspect(engine_analytics).has_table("Fact_Reports", schema="hot"):
+                    logger.warning(
+                        "⚠ Analytics tables missing (hot.Fact_Reports) — "
+                        "dashboard/ETL will be empty until hti_schema_analytics.sql is applied"
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"⚠ Could not verify analytics schema: {exc}")
 
-            # Update check constraint on User.role to allow 'lawyer'
-            conn.execute(text("""
-            DECLARE @chkName NVARCHAR(256);
-            DECLARE @definition NVARCHAR(MAX);
-
-            SELECT TOP 1 @chkName = cc.name, @definition = cc.definition
-            FROM sys.check_constraints cc
-            JOIN sys.columns c ON cc.parent_object_id = c.object_id AND cc.parent_column_id = c.column_id
-            WHERE cc.parent_object_id = OBJECT_ID(N'dbo.[User]') AND c.name = N'role';
-
-            IF @chkName IS NOT NULL AND @definition NOT LIKE '%lawyer%'
-            BEGIN
-                EXEC('ALTER TABLE dbo.[User] DROP CONSTRAINT [' + @chkName + '];');
-                ALTER TABLE dbo.[User] ADD CONSTRAINT [CK_User_Role] CHECK ([role] IN ('citizen', 'officer', 'admin', 'lawyer'));
-            END
-            ELSE IF @chkName IS NULL
-            BEGIN
-                ALTER TABLE dbo.[User] ADD CONSTRAINT [CK_User_Role] CHECK ([role] IN ('citizen', 'officer', 'admin', 'lawyer'));
-            END
-            """))
-
-            # Update check constraint on Report.status to include 'PendingLawyerReview' and 'ReturnedToCitizen'
-            conn.execute(text("""
-            DECLARE @chkReportStatus NVARCHAR(256);
-            DECLARE @defReportStatus NVARCHAR(MAX);
-
-            SELECT TOP 1 @chkReportStatus = cc.name, @defReportStatus = cc.definition
-            FROM sys.check_constraints cc
-            JOIN sys.columns c ON cc.parent_object_id = c.object_id AND cc.parent_column_id = c.column_id
-            WHERE cc.parent_object_id = OBJECT_ID(N'dbo.[Report]') AND c.name = N'status';
-
-            IF @chkReportStatus IS NOT NULL AND (@defReportStatus NOT LIKE '%PendingLawyerReview%' OR @defReportStatus NOT LIKE '%ReturnedToCitizen%')
-            BEGIN
-                EXEC('ALTER TABLE dbo.[Report] DROP CONSTRAINT [' + @chkReportStatus + '];');
-                ALTER TABLE dbo.[Report] ADD CONSTRAINT [CK_Report_Status] CHECK ([status] IN ('Submitted', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'PendingLawyerReview', 'ReturnedToCitizen'));
-            END
-            ELSE IF @chkReportStatus IS NULL
-            BEGIN
-                ALTER TABLE dbo.[Report] ADD CONSTRAINT [CK_Report_Status] CHECK ([status] IN ('Submitted', 'Assigned', 'InProgress', 'Resolved', 'Rejected', 'PendingLawyerReview', 'ReturnedToCitizen'));
-            END
-            """))
-
-            # Update check constraint on Attachment.fileType to include 'document'
-            conn.execute(text("""
-            DECLARE @chkFileType NVARCHAR(256);
-            DECLARE @defFileType NVARCHAR(MAX);
-
-            SELECT TOP 1 @chkFileType = cc.name, @defFileType = cc.definition
-            FROM sys.check_constraints cc
-            JOIN sys.columns c ON cc.parent_object_id = c.object_id AND cc.parent_column_id = c.column_id
-            WHERE cc.parent_object_id = OBJECT_ID(N'dbo.[Attachment]') AND c.name = N'fileType';
-
-            IF @chkFileType IS NOT NULL AND @defFileType NOT LIKE '%document%'
-            BEGIN
-                EXEC('ALTER TABLE dbo.[Attachment] DROP CONSTRAINT [' + @chkFileType + '];');
-                ALTER TABLE dbo.[Attachment] ADD CONSTRAINT [CK_Attachment_FileType] CHECK ([fileType] IN ('image', 'video', 'audio', 'document'));
-            END
-            ELSE IF @chkFileType IS NULL
-            BEGIN
-                ALTER TABLE dbo.[Attachment] ADD CONSTRAINT [CK_Attachment_FileType] CHECK ([fileType] IN ('image', 'video', 'audio', 'document'));
-            END
-            """))
-
-            # Add lawyer columns to Report
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'lawyerId')
-            BEGIN
-                ALTER TABLE dbo.[Report] ADD [lawyerId] NVARCHAR(450) NULL;
-                ALTER TABLE dbo.[Report] ADD CONSTRAINT FK_Report_Lawyer FOREIGN KEY (lawyerId) REFERENCES dbo.[User](userId) ON DELETE SET NULL;
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'lawyerSignature')
-            BEGIN
-                ALTER TABLE dbo.[Report] ADD [lawyerSignature] NVARCHAR(MAX) NULL;
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'lawyerFeedback')
-            BEGIN
-                ALTER TABLE dbo.[Report] ADD [lawyerFeedback] NVARCHAR(MAX) NULL;
-            END
-            """))
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'dbo.[Report]') AND name = N'isUrgentEscalation')
-            BEGIN
-                ALTER TABLE dbo.[Report] ADD [isUrgentEscalation] BIT NOT NULL DEFAULT 0;
-            END
-            """))
-
-            # Create ReportMessage table
-            conn.execute(text("""
-            IF NOT EXISTS (SELECT 1 FROM sys.objects WHERE object_id = OBJECT_ID(N'dbo.[ReportMessage]') AND type = 'U')
-            BEGIN
-                CREATE TABLE dbo.[ReportMessage] (
-                    [messageId] NVARCHAR(450) PRIMARY KEY,
-                    [reportId] NVARCHAR(450) NOT NULL,
-                    [senderId] NVARCHAR(450) NOT NULL,
-                    [senderRole] NVARCHAR(50) NOT NULL,
-                    [messageText] NVARCHAR(MAX) NOT NULL,
-                    [createdAt] DATETIME NOT NULL DEFAULT GETUTCDATE(),
-                    CONSTRAINT FK_ReportMessage_Report FOREIGN KEY (reportId) REFERENCES dbo.[Report](reportId) ON DELETE CASCADE,
-                    CONSTRAINT FK_ReportMessage_User FOREIGN KEY (senderId) REFERENCES dbo.[User](userId) ON DELETE CASCADE
-                );
-            END
-            """))
-            conn.commit()
-            logger.info("✓ Schema migrations verified and applied")
-            
     except Exception as e:
-        logger.critical(f"✗ Database connection or migration failed: {e}", exc_info=True)
-        raise SystemExit("Database connection failed")
+        logger.critical(f"✗ Database startup check failed: {e}", exc_info=True)
+        # RuntimeError (مش SystemExit) عشان uvicorn يوقف العملية برسالة واضحة
+        raise RuntimeError("Database startup check failed — see logs above") from e
 
     logger.info("Warming up RAG pipeline (embeddings + FAISS index)...")
     await warmup_rag_pipeline()
     logger.info("✓ RAG pipeline ready")
 
     yield
-    
+
     logger.info("Shutting down application...")
     engine_ops.dispose()
 

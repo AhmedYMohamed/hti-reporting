@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
@@ -124,19 +125,41 @@ class ReportService:
         db.flush()
 
         if files:
+            blob = BlobStorageService()
             for f in files[:5]:
                 if not f or not f.filename:
                     continue
-                file_url = await BlobStorageService.upload_file(f, folder="reports")
-                ctype = (f.content_type or "").lower()
-                ftype = "video" if ctype.startswith("video/") else ("audio" if ctype.startswith("audio/") else "image")
-                att = Attachment(
-                    attachmentId=f"att-{uuid.uuid4()}",
-                    reportId=report_id,
-                    fileUrl=file_url,
-                    fileType=ftype,
+                content = await f.read()
+                if not content:
+                    continue
+                file_url = await run_in_threadpool(
+                    blob.upload_file,
+                    content,
+                    f.filename,
+                    f.content_type or "application/octet-stream",
+                    "reports",
                 )
-                db.add(att)
+                if not file_url:
+                    continue
+                ctype = (f.content_type or "").lower()
+                if ctype.startswith("video/"):
+                    ftype = "video"
+                elif ctype.startswith("audio/"):
+                    ftype = "audio"
+                elif ctype.startswith("image/"):
+                    ftype = "image"
+                else:
+                    ftype = "document"
+                db.add(
+                    Attachment(
+                        attachmentId=f"att-{uuid.uuid4()}",
+                        reportId=report_id,
+                        blobStorageUri=file_url,
+                        mimeType=(f.content_type or "application/octet-stream")[:100],
+                        fileType=ftype,
+                        fileSizeBytes=len(content),
+                    )
+                )
 
         ReportService._record_history(
             db,

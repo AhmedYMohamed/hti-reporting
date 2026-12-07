@@ -1,6 +1,7 @@
 from datetime import timedelta
 from typing import Optional
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
@@ -70,7 +71,20 @@ async def register_student(
             detail="صورة كارنيه الجامعة مطلوبة",
         )
 
-    card_url = await BlobStorageService.upload_file(cardImage, folder="university_cards")
+    content = await cardImage.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="ملف صورة الكارنيه فاضي")
+
+    blob = BlobStorageService()
+    card_url = await run_in_threadpool(
+        blob.upload_file,
+        content,
+        cardImage.filename or "card.jpg",
+        cardImage.content_type or "application/octet-stream",
+        "university_cards",
+    )
+    if not card_url:
+        raise HTTPException(status_code=500, detail="فشل رفع صورة الكارنيه، حاول تاني")
     user_in = UserCreate(
         universityId=universityId,
         password=password,

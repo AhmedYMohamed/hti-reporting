@@ -20,6 +20,9 @@ class HotFactReport(BaseAnalytics):
     
     status = Column("status", String(50), nullable=False)
     categoryId = Column("categoryId", String(100), nullable=False)
+    buildingId = Column("buildingId", String(20), nullable=True)
+    priority = Column("priority", String(20), nullable=True)
+    team = Column("team", String(50), nullable=True)
     
     # Metrics
     aiConfidence = Column("aiConfidence", Float, nullable=True)
@@ -59,6 +62,9 @@ class ColdFactReport(BaseAnalytics):
     title = Column("title", String(500), nullable=False)
     status = Column("status", String(50), nullable=False)
     categoryId = Column("categoryId", String(100), nullable=False)
+    buildingId = Column("buildingId", String(20), nullable=True)
+    priority = Column("priority", String(20), nullable=True)
+    team = Column("team", String(50), nullable=True)
     
     # Timestamps
     createdAt = Column("createdAt", DateTime, nullable=False)

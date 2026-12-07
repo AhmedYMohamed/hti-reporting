@@ -1,35 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
-from sqlalchemy.orm import Session
 from datetime import timedelta
 from typing import Optional
 
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
 from app.core.database import get_db_ops
 from app.core.security import create_access_token, verify_token
-from app.core.config import get_settings
-from app.services.user_service import UserService
-from app.schemas.user import UserCreate, UserResponse, LawyerCreate, LawyerResponse
 from app.models.user import User
-
+from app.schemas.user import SecurityCreate, UserCreate, UserResponse
+from app.services.blob_service import BlobStorageService
+from app.services.user_service import UserService
 
 settings = get_settings()
 router = APIRouter()
 
-# Defines the "Lock" icon in Swagger UI
-# This tells FastAPI that the token can be retrieved from this URL
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl=f"/api/{settings.API_VERSION}/auth/login"
 )
 
+
 def get_current_user(
     token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db_ops)
+    db: Session = Depends(get_db_ops),
 ) -> User:
-    """
-    Dependency: Validates JWT token and retrieves the current user.
-    Used by other endpoints to protect routes.
-    """
-    # 1. Verify the token signature
     payload = verify_token(token)
     if not payload:
         raise HTTPException(
@@ -37,76 +32,118 @@ def get_current_user(
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
-    # 2. Extract user ID
-    user_id: str = payload.get("sub")
+
+    user_id: Optional[str] = payload.get("sub")
     if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token payload",
         )
-        
-    # 3. Check if user exists in DB
+
     user = UserService.get_by_id(db, user_id=user_id)
     if not user:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, 
-            detail="User not found"
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
         )
-    
+
     return user
 
-@router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register(
-    user_in: UserCreate,
-    db: Session = Depends(get_db_ops)
-):
-    """
-    Register a new account (Citizen, Officer, etc).
-    """
-    return UserService.create_user(db, user_in)
 
-@router.post("/register/officer", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def register_officer(
-    user_in: UserCreate,
-    db: Session = Depends(get_db_ops)
+@router.post("/register", status_code=status.HTTP_201_CREATED)
+async def register_student(
+    universityId: str = Form(...),
+    password: str = Form(...),
+    email: Optional[str] = Form(None),
+    phoneNumber: Optional[str] = Form(None),
+    department: Optional[str] = Form(None),
+    cardImage: UploadFile = File(...),
+    db: Session = Depends(get_db_ops),
 ):
     """
-    Register a new Officer account securely.
-    Ensures the user gets the exactly 'officer' role regardless of request payload.
+    Student self-registration with mandatory university ID card image.
+    Account is created with accountStatus='pending' until approved by admin/security.
     """
-    user_in.role = "officer"
-    return UserService.create_user(db, user_in)
+    if not cardImage or not cardImage.filename:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="صورة كارنيه الجامعة مطلوبة",
+        )
 
-@router.post("/register/lawyer", response_model=LawyerResponse, status_code=status.HTTP_201_CREATED)
-def register_lawyer(
-    user_in: LawyerCreate,
-    db: Session = Depends(get_db_ops)
+    card_url = await BlobStorageService.upload_file(cardImage, folder="university_cards")
+    user_in = UserCreate(
+        universityId=universityId,
+        password=password,
+        email=email if email else None,
+        phoneNumber=phoneNumber if phoneNumber else None,
+        department=department if department else None,
+    )
+    user = UserService.create_user(db, user_in, university_card_url=card_url)
+    return {
+        "message": "حسابك في انتظار موافقة الإدارة",
+        "userId": user.userId,
+        "accountStatus": user.accountStatus,
+    }
+
+
+@router.post("/register/security", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def register_security(
+    user_in: SecurityCreate,
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(get_current_user),
 ):
-    """
-    Register a new Lawyer account securely.
-    Assigns role = 'lawyer' and generates a QR code.
-    """
-    return UserService.create_lawyer(db, user_in)
+    """Admin-only: create an active security team member or supervisor."""
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized. Admin privileges required.",
+        )
+    return UserService.create_security_user(db, user_in)
+
 
 @router.post("/login")
 def login_access_token(
     form_data: OAuth2PasswordRequestForm = Depends(),
-    db: Session = Depends(get_db_ops)
+    db: Session = Depends(get_db_ops),
 ):
     """
-    OAuth2 compatible token login, get an access token for future requests.
+    OAuth2 compatible token login using universityId or email.
     """
     user = UserService.authenticate(db, login_id=form_data.username, password=form_data.password)
-    
+
+    if user.accountStatus == "pending":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCOUNT_PENDING", "message": "حسابك لسه في انتظار موافقة الإدارة"},
+        )
+    if user.accountStatus == "rejected":
+        reason = user.rejectionReason or "لم يتم ذكر سبب"
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCOUNT_REJECTED", "message": f"تم رفض حسابك: {reason}"},
+        )
+    if not user.isActive:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCOUNT_DISABLED", "message": "الحساب معطّل"},
+        )
+
     access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    
+    access_token = create_access_token(
+        data={
+            "sub": user.userId,
+            "role": user.role,
+            "team": user.team,
+            "isTeamSupervisor": bool(user.isTeamSupervisor),
+        },
+        expires_delta=access_token_expires,
+    )
+
     return {
-        "access_token": create_access_token(
-            data={"sub": user.userId, "role": user.role},
-            expires_delta=access_token_expires
-        ),
+        "access_token": access_token,
         "token_type": "bearer",
-        "user_id": user.userId,
+        "userId": user.userId,
         "role": user.role,
+        "team": user.team,
+        "isTeamSupervisor": bool(user.isTeamSupervisor),
     }

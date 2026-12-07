@@ -1,22 +1,22 @@
 from pydantic import BaseModel, EmailStr, Field
-from typing import Optional, Dict, List
+from typing import Optional
 from datetime import datetime
-
 from enum import Enum
-
-
 
 
 class UserListResponse(BaseModel):
     """Schema for listing users (admin view)"""
     user_id: str
-    email: Optional[str]
-    phone_number: Optional[str]
+    email: Optional[str] = None
+    phone_number: Optional[str] = None
     role: str
-    is_anonymous: bool
+    team: Optional[str] = None
+    department: Optional[str] = None
+    is_team_supervisor: bool = False
+    account_status: str = "pending"
+    is_active: bool = True
+    is_anonymous: bool = False
     created_at: datetime
-    hashed_device_id: Optional[str]
-    password_hash: Optional[str]  # Careful with this - maybe don't expose!
 
 
 class UserDemographicResponse(BaseModel):
@@ -29,62 +29,76 @@ class UserDemographicResponse(BaseModel):
     class Config:
         from_attributes = True
 
+
 class UserRole(str, Enum):
-    CITIZEN = "citizen"
-    OFFICER = "officer"
+    STUDENT = "student"
+    SECURITY = "security"
     ADMIN = "admin"
-    LAWYER = "lawyer"
+
+
+class SecurityTeam(str, Enum):
+    SECURITY = "security"
+    MAINTENANCE = "maintenance"
+    CLEANING = "cleaning"
+    MEDICAL = "medical"
+
 
 # Base shared properties
 class UserBase(BaseModel):
     email: Optional[EmailStr] = None
-    phoneNumber: Optional[str] = Field(None, pattern=r'^\+?[1-9]\d{1,14}$')
-    role: UserRole = UserRole.CITIZEN
-    hashedDeviceId: Optional[str] = None  # Added for Anonymous Reporting
+    phoneNumber: Optional[str] = Field(None, pattern=r"^\+?[0-9]{7,15}$")
+    hashedDeviceId: Optional[str] = None
 
-# Registration Input (For creating new registered users)
+
+# Registration Input (Student self-registration)
 class UserCreate(UserBase):
-    nationalId: str = Field(..., min_length=5, description="Citizen National ID Number")
-    password: str = Field(..., min_length=8, description="Required for Officers/Admins")
+    universityId: str = Field(..., min_length=3, description="Student University ID")
+    password: str = Field(..., min_length=6, description="Account password")
+    department: Optional[str] = None
 
-class LawyerCreate(UserCreate):
-    syndicateId: str = Field(..., description="Lawyer Bar / Syndicate ID")
-    digitalSignatureUrl: Optional[str] = Field(None, description="Digital Signature asset URL")
+
+# Admin-only Security Account Creation
+class SecurityCreate(UserCreate):
+    team: SecurityTeam
+    isTeamSupervisor: bool = False
+
 
 # Login Input
 class UserLogin(BaseModel):
-    nationalId: str
+    universityId: str
     password: str
+
 
 # Role Update Input (For Admin dashboard)
 class UserRoleUpdate(BaseModel):
     role: UserRole
 
+
+# Reject Account Input
+class RejectUserRequest(BaseModel):
+    reason: str = Field(..., min_length=2, max_length=500)
+
+
 # Output Response (Sanitized - No Passwords)
 class UserResponse(UserBase):
     userId: str
-    isAnonymous: bool
+    role: str = "student"
+    isAnonymous: bool = False
     createdAt: datetime
-    lawyerId: Optional[str] = None
-    syndicateId: Optional[str] = None
-    lawyerQrCode: Optional[str] = None
-    digitalSignatureUrl: Optional[str] = None
-    
+    universityId: Optional[str] = None
+    department: Optional[str] = None
+    team: Optional[str] = None
+    isActive: bool = True
+    isTeamSupervisor: bool = False
+    accountStatus: str = "pending"
+    universityCardUrl: Optional[str] = None
+    rejectionReason: Optional[str] = None
+
     class Config:
         from_attributes = True
 
-class LawyerResponse(UserResponse):
-    pass
-
-class LinkLawyerRequest(BaseModel):
-    syndicateId: Optional[str] = None
-    qrCode: Optional[str] = None
-
-class FcmTokenRequest(BaseModel):
-    fcmToken: str = Field(..., description="Firebase Cloud Messaging device token")
 
 # Profile Update Input
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     phoneNumber: Optional[str] = None
-    fcmToken: Optional[str] = None

@@ -1,162 +1,167 @@
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from typing import List , Dict
-from app.core.database import get_db_ops
 from app.api.v1.auth import get_current_user
-from app.services.user_service import UserService
+from app.core.database import get_db_ops
 from app.models.user import User
-from app.schemas.user import UserResponse, UserRoleUpdate, UserRole, UserDemographicResponse , UserListResponse, LinkLawyerRequest, FcmTokenRequest
+from app.schemas.user import RejectUserRequest, UserResponse, UserRole, UserRoleUpdate, UserUpdate
+from app.services.notification_service import NotificationService
+from app.services.user_service import UserService
 
 router = APIRouter()
 
-@router.put("/{user_id}/role", response_model=UserResponse)
-def assign_role(
-    user_id: str,
-    role_data: UserRoleUpdate, # <--- This must be UserRoleUpdate to have the 'role' attribute
+
+@router.get("/me", response_model=UserResponse)
+def get_my_profile(current_user: User = Depends(get_current_user)):
+    return current_user
+
+
+@router.put("/me", response_model=UserResponse)
+def update_my_profile(
+    payload: UserUpdate,
     db: Session = Depends(get_db_ops),
-    current_user: User = Depends(get_current_user)
-):
-    """
-    Assign a role to a user (e.g., promote Citizen to Officer).
-    **Requirement:** Requester must be an ADMIN.
-    """
-    # 1. Enforce RBAC (Role Based Access Control)
-    # Admin role check (string or enum comparison)
-    if current_user.role != "admin" and current_user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authorized. Admin privileges required."
-        )
-    
-    # 2. Prevent an Admin from demoting themselves (Safety check)
-    if user_id == current_user.userId and role_data.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You cannot demote yourself."
-        )
-
-    # 3. Update Role
-    return UserService.update_role(db, user_id, role_data)
-
-
-
-# @router.get(
-# "/dashboard/users/demographic-breakdown",
-# response_model=List[UserDemographicResponse],
-# summary="Get User Demographic Breakdown for Dashboard")
-# def get_user_demographic_breakdown(db: Session = Depends(get_db_ops)):
-#     """
-#     Get user breakdown by role, anonymity status, and account age segments.
-#     This data helps understand user composition and growth patterns.
-#     """
-#     try:
-#         rows = UserService.get_user_demographic_breakdown(db)
-
-#         data = [
-#             UserDemographicResponse(
-#                 role=row.role,
-#                 is_anonymous=row.isAnonymous,
-#                 account_age_segment=row.account_age_segment,
-#                 user_count=row.user_count
-#             )
-#             for row in rows
-#         ]
-
-#         return data
-#     except Exception as e:
-#         raise HTTPException(
-#             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-#             detail=f"Failed to get user demographic breakdown: {str(e)}"
-#         )
-
-@router.get(
-    "/list",
-    summary="Get All Users List"
-)
-def get_all_users_list(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db_ops)
 ):
-    """
-    Get list of all users in the system.
-    Exact same pattern as cold/hot monthly breakdown endpoints.
-    """
-    try:
-        # Direct call to service method - identical pattern to your analytics
-        rows = UserService.get_all_users_list(db)
-
-        # Convert tuples to list of dictionaries - identical to your pattern
-        data = [
-            {
-                "user_id": row.userId,
-                "email": row.email,
-                "phone_number": row.phoneNumber,
-                "role": row.role,
-                "created_at": row.createdAt,
-            }
-            for row in rows
-        ]
-
-        return data
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to get users list: {str(e)}"
-        )
-
-@router.post("/link-lawyer", response_model=UserResponse, summary="Link a primary lawyer")
-def link_lawyer(
-    payload: LinkLawyerRequest,
-    db: Session = Depends(get_db_ops),
-    current_user: User = Depends(get_current_user)
-):
-    """Link the current Citizen to a Lawyer using syndicateId or qrCode."""
-    if current_user.role != "citizen" and current_user.role != UserRole.CITIZEN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only citizens can link a primary lawyer."
-        )
-
-    # Find the lawyer
-    lawyer = None
-    if payload.syndicateId:
-        lawyer = db.query(User).filter(User.role == "lawyer", User.syndicateId == payload.syndicateId.strip()).first()
-    elif payload.qrCode:
-        lawyer = db.query(User).filter(User.role == "lawyer", User.lawyerQrCode == payload.qrCode.strip()).first()
-
-    if not lawyer:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Lawyer not found with the provided details."
-        )
-
-    # Link the lawyer
-    current_user.lawyerId = lawyer.userId
+    if payload.email is not None:
+        current_user.email = payload.email
+    if payload.phoneNumber is not None:
+        current_user.phoneNumber = payload.phoneNumber
     db.commit()
     db.refresh(current_user)
     return current_user
 
-@router.get("/citizens", response_model=List[UserResponse], summary="Get citizens linked to current lawyer")
-def get_my_citizens(
-    db: Session = Depends(get_db_ops),
-    current_user: User = Depends(get_current_user)
-):
-    """Retrieve list of citizens linked to current lawyer."""
-    if current_user.role != "lawyer" and current_user.role != UserRole.LAWYER:
-        raise HTTPException(status_code=403, detail="Only lawyers can view linked citizens.")
-    
-    citizens = db.query(User).filter(User.lawyerId == current_user.userId).all()
-    return citizens
 
-@router.post("/fcm-token", response_model=UserResponse, summary="Register or update user FCM device push token")
-def register_fcm_token(
-    payload: FcmTokenRequest,
+@router.get("/pending")
+def get_pending_users(
     db: Session = Depends(get_db_ops),
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_user),
 ):
-    """Save or update the mobile FCM device token for the current user."""
-    current_user.fcmToken = payload.fcmToken.strip()
+    if current_user.role not in ("admin", "security"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+    users = (
+        db.query(User)
+        .filter(User.accountStatus == "pending")
+        .order_by(User.createdAt.desc())
+        .all()
+    )
+    return [
+        {
+            "userId": u.userId,
+            "email": u.email,
+            "phoneNumber": u.phoneNumber,
+            "department": u.department,
+            "universityCardUrl": u.universityCardUrl,
+            "accountStatus": u.accountStatus,
+            "createdAt": u.createdAt,
+        }
+        for u in users
+    ]
+
+
+@router.post("/{user_id}/approve", response_model=UserResponse)
+def approve_user(
+    user_id: str,
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in ("admin", "security"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+    user = UserService.get_by_id(db, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.accountStatus = "active"
+    user.isActive = True
+    user.approvedById = current_user.userId
+    user.approvedAt = datetime.now(timezone.utc)
+    user.rejectionReason = None
     db.commit()
-    db.refresh(current_user)
-    return current_user
+    db.refresh(user)
+
+    NotificationService.send_notification_to_user(
+        user,
+        title="تم تفعيل حسابك",
+        body="تمت الموافقة على حسابك في نظام بلاغات HTI، يمكنك تسجيل الدخول الآن.",
+        data={"type": "account_approved"},
+        db=db,
+    )
+    return user
+
+
+@router.post("/{user_id}/reject", response_model=UserResponse)
+def reject_user(
+    user_id: str,
+    payload: RejectUserRequest,
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role not in ("admin", "security"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized")
+    user = UserService.get_by_id(db, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    user.accountStatus = "rejected"
+    user.isActive = False
+    user.rejectionReason = payload.reason
+    db.commit()
+    db.refresh(user)
+
+    NotificationService.send_notification_to_user(
+        user,
+        title="تم رفض طلب الحساب",
+        body=f"تم رفض طلب تفعيل حسابك: {payload.reason}",
+        data={"type": "account_rejected"},
+        db=db,
+    )
+    return user
+
+
+@router.put("/{user_id}/role", response_model=UserResponse)
+def assign_role(
+    user_id: str,
+    role_data: UserRoleUpdate,
+    db: Session = Depends(get_db_ops),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "admin" and current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized. Admin privileges required.",
+        )
+
+    if user_id == current_user.userId and role_data.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot demote yourself.",
+        )
+
+    return UserService.update_role(db, user_id, role_data)
+
+
+@router.get("/list", summary="Get All Users List")
+def get_all_users_list(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db_ops),
+):
+    if current_user.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin privileges required")
+
+    rows = UserService.get_all_users_list(db)
+    data = [
+        {
+            "user_id": row.userId,
+            "email": row.email,
+            "phone_number": row.phoneNumber,
+            "role": row.role,
+            "team": row.team,
+            "department": row.department,
+            "is_team_supervisor": bool(row.isTeamSupervisor),
+            "account_status": row.accountStatus,
+            "is_active": bool(row.isActive),
+            "created_at": row.createdAt,
+        }
+        for row in rows
+    ]
+    return data
